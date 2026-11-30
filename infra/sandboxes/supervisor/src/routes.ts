@@ -33,6 +33,7 @@ import {
   computerNetworkOwnerFor,
   containerCreateOptions,
   containerNameFor,
+  containerNetworkName,
   controlPortPublicationMatches,
   homeVolumeMatches,
   hostComputerUser,
@@ -70,7 +71,7 @@ import {
   isRakazoContainer,
   managedContainer,
 } from "./identity.js";
-import { withBotLifecycleLock, withComputerScreenLock, withSpaceComputerLock } from "./locks.js";
+import { withBotLifecycleLock, withSpaceComputerLock } from "./locks.js";
 import {
   computerNetworkName,
   ensureBotNetwork,
@@ -89,6 +90,7 @@ import {
   ensureManagedScreen,
   managedScreen,
   setInteractiveScreen,
+  withComputerScreenLock,
 } from "./screens.js";
 import {
   assertRequestIdentity,
@@ -275,7 +277,7 @@ app.post("/computers", async (c) => {
           // deleted mid-recreate leaves HostConfig.NetworkMode set while
           // NetworkSettings is empty, and resuming that yields no connectivity.
           (!networkMode ||
-            (info.HostConfig.NetworkMode === networkMode &&
+            (containerNetworkName(info) === networkMode &&
               (reconnect || Boolean(info.NetworkSettings?.Networks?.[networkMode])))) &&
           restrictedBridgeOk &&
           info.Config.User === computerUser &&
@@ -963,6 +965,7 @@ app.post("/computers/:id/screen-mode", async (c) => {
           } else {
             delete slot.controlled;
             delete slot.controlToken;
+            if (slot.idleAt !== undefined) slot.idleAt = Date.now();
           }
         }
       }

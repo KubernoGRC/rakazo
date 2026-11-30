@@ -41,6 +41,7 @@ import {
 import type { RemoteConnectorDependencies } from "../../integrations/installed-connectors.js";
 import { InstalledConnectorProvider } from "../../integrations/installed-connectors.js";
 import { IntegrationProviderSettings } from "../../integrations/integration-provider-settings.js";
+import { McpEventClient } from "../../mcp/events/event-client.js";
 import { McpConnector, mcpStdioOptionsFromEnv } from "../../mcp/mcp-connector.js";
 import { McpOAuthBroker } from "../../mcp/mcp-oauth.js";
 import { reconcileMediaVideos } from "../../media/media-video-poll.js";
@@ -199,6 +200,13 @@ export function createConnectorRuntime(
     },
     mcpOAuth,
   );
+  const mcpEvents = new McpEventClient(
+    prisma,
+    secrets,
+    mcpOAuth,
+    network,
+    env.mcpAllowPrivateEndpoint,
+  );
   const pipedreamConfig = pipedreamConfigFromEnv(env);
   const pipedream =
     overrides.pipedream ??
@@ -237,7 +245,16 @@ export function createConnectorRuntime(
     ...network,
     allowPrivateEndpoint: env.mcpAllowPrivateEndpoint,
   });
-  return { mcpOAuth, mcp, pipedream, installed, integrationSettings, stack, userCloudAgents };
+  return {
+    mcpOAuth,
+    mcp,
+    mcpEvents,
+    pipedream,
+    installed,
+    integrationSettings,
+    stack,
+    userCloudAgents,
+  };
 }
 
 export type ConnectorRuntime = ReturnType<typeof createConnectorRuntime>;
@@ -245,6 +262,7 @@ export type ConnectorRuntime = ReturnType<typeof createConnectorRuntime>;
 type SetByRunRuntime =
   | "connector"
   | "connectors"
+  | "mcpEvents"
   | "userCloudAgents"
   | "listConnectedPlugins"
   | "secrets"
@@ -331,6 +349,7 @@ export function createRunRuntime(
     maxAttachmentsPerMessage: env.maxAttachmentsPerMessage,
     connector: connectors.stack.connector,
     connectors: connectors.stack.connector,
+    mcpEvents: connectors.mcpEvents,
     userCloudAgents: connectors.userCloudAgents,
     listConnectedPlugins: (userId) => connectors.integrationSettings.listConnectedPlugins(userId),
     secrets: [

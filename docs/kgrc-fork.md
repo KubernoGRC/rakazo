@@ -92,7 +92,12 @@ conflict with them:
   capabilities helpers. When a sync conflicts there, keep upstream's version and re-add the
   `forkAccess` call sites listed in [fork-access-identity.md](fork-access-identity.md).
   Upstream caps source files at 1000 lines (`scripts/checks/ratchets`), so fork lines in a
-  file near the cap go in a fork-owned module with a one-line call site.
+  file near the cap go in a fork-owned module with a one-line call site. Where upstream
+  itself fills a file to the cap, even those call sites go over, so the file is listed in
+  `scripts/checks/ratchets/max-file-lines.baseline.json` rather than reshaping upstream
+  code: `apps/api/src/app.ts`, `apps/desktop/src/main/main.ts` and
+  `packages/adapters/src/mcp/remote-mcp.ts` since the 2026-11-30 sync. Drop an entry once
+  the file is back under the cap (`node scripts/checks/ratchets.mjs --tighten max-file-lines`).
 - **Pinned private MCP hosts** live in `packages/adapters/src/mcp/pinned-host.ts`.
   `remote-mcp.ts` keeps only its call sites, which also keeps that file under upstream's
   1000-line limit (`scripts/checks/ratchets`).
