@@ -78,8 +78,12 @@ conflict with them:
   of the image built from upstream's unmodified `infra/compose/Dockerfile`.
   The computer image works the same way: `infra/sandboxes/computer/Dockerfile.kgrc`
   is applied on top of upstream's unmodified `infra/sandboxes/computer/Dockerfile`.
-  It currently removes Debian's `novnc` package and the unused `nodejs`, Pillow and
-  urllib3 it pulls in, keeping only the static noVNC client that `websockify` serves.
+  Its `kgrc-drop-novnc-deps.sh` removes Debian's `novnc` package and whichever of the
+  unused `nodejs`, Pillow and urllib3 1.x it pulls in, keeping only the static noVNC
+  client that `websockify` serves. It purges only what the base installed, so it works
+  on Debian 12 (bookworm) and 13 (trixie) bases alike. Pull requests that touch either
+  upstream Dockerfile or `infra/sandboxes/computer/` build both images before merging,
+  which catches an upstream base change in its sync PR.
 - **Image publishing** is `.github/workflows/kgrc-publish-images.yml`, which releases
   from `kgrc` with `kgrc-v*` tags.
 - **API wiring** goes in `apps/api/src/kgrc/`, which `apps/api/src/app.ts` calls through

@@ -21,9 +21,13 @@ on:
     tags: ["kgrc-v*"]
   pull_request:
     branches: [kgrc]
+    # The overlays and the upstream images they sit on: an upstream sync that
+    # changes the base Dockerfile (a new Debian release, say) must build here
+    # before it merges, not first on the push to kgrc.
     paths:
+      - "infra/compose/Dockerfile"
       - "infra/compose/Dockerfile.kgrc"
-      - "infra/sandboxes/computer/Dockerfile.kgrc"
+      - "infra/sandboxes/computer/**"
       - ".github/workflows/kgrc-publish-images.yml"
   workflow_dispatch:
     inputs:
