@@ -62,6 +62,8 @@ vi.mock("@rakazo/db", () => ({
   clearAccountIdentity: vi.fn(async () => undefined),
   recordSecurityEvent: vi.fn(async () => undefined),
   personalOrganizationIds: vi.fn(async () => []),
+  // Upstream revokes page apps with every sign-in through runAsSystem.
+  runAsSystem: vi.fn(async (_reason: string, run: () => unknown) => run()),
 }));
 
 const ISSUER = "https://team.access.example.test";
@@ -364,6 +366,7 @@ function fixture() {
     member: { findMany: vi.fn(async () => []) },
     messagingIdentity: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     organization: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+    pageApp: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     passkey: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     spaceMember: {
       findFirst: vi.fn(async ({ where }: { where: { userId: string } }) =>
