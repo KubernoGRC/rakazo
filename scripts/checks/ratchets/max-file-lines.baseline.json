@@ -1,7 +1,9 @@
 {
   "apps/api/src/account/account-import.ts": 1,
+  "apps/api/src/app.ts": 1,
   "apps/api/src/messaging/messaging-inbound.ts": 1,
   "apps/api/src/threads/thread-target.ts": 1,
+  "apps/desktop/src/main/main.ts": 1,
   "apps/desktop/src/main/this-computer/native-stack.ts": 1,
   "apps/mobile/modules/rakazo-notifications/android/src/main/java/com/rakazo/notifications/RakazoNotificationService.kt": 1,
   "apps/web/src/pages/space/Artifacts.tsx": 1,
@@ -15,6 +17,7 @@
   "packages/adapters/src/integrations/installed-connectors.ts": 1,
   "packages/adapters/src/mcp/mcp-connector.ts": 1,
   "packages/adapters/src/mcp/mcp-oauth.ts": 1,
+  "packages/adapters/src/mcp/remote-mcp.ts": 1,
   "packages/adapters/src/messaging/messaging-delivery.ts": 1,
   "packages/adapters/src/models/model-selection.ts": 1,
   "packages/adapters/src/providers/billing/stripe/stripe-billing.ts": 1,
