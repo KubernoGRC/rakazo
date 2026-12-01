@@ -18,7 +18,6 @@ import {
 } from "./computer-locale.js";
 import {
   assertComputerMountSources,
-  assertVolumeSubpathSupport,
   COMPUTER_GID,
   COMPUTER_IMAGE,
   COMPUTER_UID,
@@ -191,10 +190,12 @@ app.post("/computers", async (c) => {
       // do so as the same user, but a root supervisor must never create or chown
       // user-controlled paths at runtime; Compose data-init handles legacy data.
       if (hostUid !== 0) await mkdir(serviceHomePath, { recursive: true });
-      const storage = computerHomeStorage(serviceHomePath, dataDir, runtimeInfo);
-      if (storage.homeVolume) {
-        assertVolumeSubpathSupport((await docker.version()).ApiVersion);
-      }
+      const storage = await computerHomeStorage(
+        serviceHomePath,
+        dataDir,
+        runtimeInfo,
+        async () => (await docker.version()).ApiVersion,
+      );
       const computerUser = runtimeInfo ? COMPUTER_USER : hostComputerUser(hostUid, hostGid);
       // Fork patch: resume and create share one input, so a resumed computer is
       // compared against exactly what create would build.

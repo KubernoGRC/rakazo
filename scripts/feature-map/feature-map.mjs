@@ -229,7 +229,7 @@ export const areas = [
       },
       {
         id: "inline-video",
-        name: "Play MP4 attachments in the transcript",
+        name: "Preview and play MP4 attachments in the transcript",
         web: ["pages/shell/chat/message-view.tsx", "components/messages/ArtifactFileCard.tsx"],
         mobile: ["thread"],
         exact: ["src/thread/attachments.contract"],
@@ -679,7 +679,12 @@ export const areas = [
         id: "organization",
         name: "Organization and its members",
         web: ["settings:organization"],
-        mobile: ["(settings)/organization", "(settings)/organization-members", "new-organization"],
+        mobile: [
+          "(settings)/organization/index",
+          "(settings)/organization/members",
+          "(settings)/organization/models",
+          "new-organization",
+        ],
         exact: [],
         status: "missing",
       },
