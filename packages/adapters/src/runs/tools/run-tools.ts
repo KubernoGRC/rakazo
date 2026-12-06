@@ -5,6 +5,8 @@ import {
   isTerminatingReplyResult,
 } from "../../approvals/approval-effect.js";
 import { argumentGiven } from "../../bots/update-bot-patch.js";
+import { phoneAppUsage } from "../../devices/tools/phone-app-usage.js";
+import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import { listChatTranscripts, readChatMeeting } from "../../meetings/meeting-chat.js";
 import {
   meetingTranscriptArgs,
@@ -26,9 +28,11 @@ import { gateToolCall } from "./run-tool-gate.js";
 import { prepareToolRequest, resolveToolRequest } from "./run-tool-request.js";
 import {
   BUILTIN_AGENT_TOOL_NAMES,
+  COMPUTER_TOOL_NAMES,
   PAGE_BROWSER_TOOL_NAMES,
   SUBAGENT_HIDDEN_TOOLS,
 } from "./run-tool-selection.js";
+import { computerUnavailableToolReason } from "./run-tool-selection.prompt.js";
 import { computerTools, pageBrowserTool } from "./run-tools-computer.js";
 import { emailTools } from "./run-tools-email.js";
 import { feedbackTools } from "./run-tools-feedback.js";
@@ -92,6 +96,7 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
   ...Object.entries(feedbackTools),
   ...Object.entries(emailTools),
   ...personalCalendarTools.map(({ name }) => [name, calendarTool] as const),
+  [PHONE_APP_USAGE_TOOL, phoneAppUsage],
   ...[...PAGE_BROWSER_TOOL_NAMES].map((name) => [name, pageBrowserTool] as const),
 ]);
 
@@ -226,7 +231,7 @@ async function dispatchTool(
   ctx.context.signal.throwIfAborted();
   // A call turned away before its tool runs is logged by its refusal code. `target` is the
   // connector tool a catalog call resolved to.
-  const refuse = <T>(refused: T, target?: string): T => {
+  const logRefusal = <T>(refused: T, target?: string): T => {
     const logged = logToolRefusal(
       {
         spaceId: ctx.run.spaceId,
@@ -245,6 +250,14 @@ async function dispatchTool(
       ctx.state.toolRefusals.set(executionId, logged);
     }
     return refused;
+  };
+  // Refused before the gate, it read nothing: no site's content entered the run through it. One
+  // whose sites were already recorded keeps them.
+  const refuse = <T>(refused: T, target?: string): T => {
+    ctx.state.resultOrigins ??= new Map();
+    if (!ctx.state.resultOrigins.has(executionId))
+      ctx.state.resultOrigins.set(executionId, new Set());
+    return logRefusal(refused, target);
   };
   if (!strategicInitiativeToolAllowed(name, ctx.run)) {
     return refuse(
@@ -289,6 +302,9 @@ async function dispatchTool(
       refusal("memory_tool_unavailable", "This memory tool is unavailable in this run."),
     );
   }
+  if (COMPUTER_TOOL_NAMES.has(name) && ctx.computer?.available === false) {
+    return refuse(refusal("computer_unavailable", computerUnavailableToolReason(name)));
+  }
   if (PAGE_BROWSER_TOOL_NAMES.has(name) && !ctx.computer.pageBrowserAllowed) {
     return refuse(
       refusal("page_browser_unavailable", "Page browser is unavailable on this computer."),
@@ -318,9 +334,11 @@ async function dispatchTool(
     if (gate.replayed && toolResultTaintsRun(request.name) && !ownProfile) {
       await markReadOutsideContent(ctx, gate.result, {
         ownComputer: ownComputerResult(request.name),
+        byToolName: true,
       });
     }
-    return refuse(gate.result, request.name);
+    // A held call may still run and a replayed one already did, so neither read nothing.
+    return logRefusal(gate.result, request.name);
   }
   audit.passedGate(gate.call);
   // Only a call that ran can have taken in outside content; one refused above, or whose approval
@@ -335,7 +353,10 @@ async function dispatchTool(
       // bot's.
       const ownProfile = name === "update_bot" && !argumentGiven(args.bot_id);
       if (toolResultTaintsRun(name) && !ownProfile)
-        await markReadOutsideContent(ctx, result, { ownComputer: ownComputerResult(name) });
+        await markReadOutsideContent(ctx, result, {
+          ownComputer: ownComputerResult(name),
+          byToolName: true,
+        });
     }
   };
   if (!gate.call.applied) return runHandler();

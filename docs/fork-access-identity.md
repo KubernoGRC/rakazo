@@ -174,7 +174,9 @@ file is refused.
   for every Log out button.
 - `packages/auth/src/account-security.ts`: an optional fresh re-authentication check, used
   by `/account-security` and the `/delete-user` hook.
-- `apps/web/src/pages/Auth.tsx`: the access branch of the sign-in page.
+- `apps/web/src/pages/auth/Auth.tsx`: three call sites. The fork-owned
+  `apps/web/src/pages/auth/AccessIdentitySignIn.tsx` holds the exchange hook and its status
+  messages, which keeps upstream's file under its 1,000-line limit.
 - `apps/mobile/app/sign-in.tsx` and its non-English catalogs: the browser-only message.
 - `apps/desktop/src/main/setup/setup-config.ts` and the fork-owned
   `apps/desktop/src/main/setup/access-identity-probe.ts`: setup refuses an access-identity

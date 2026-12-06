@@ -1,26 +1,26 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { isIdentityConfirmationRequired } from "@rakazo/contracts";
-import { Button, Spinner } from "@rakazo/ui-web";
-import { useRef, useState } from "react";
+import { Button, Spinner, toast } from "@rakazo/ui-web";
+import { useRef } from "react";
 import { reportClientError } from "../../lib/platform/monitoring";
 import { useSave } from "../../lib/query/query";
 import { recheckSessionOnUnauthorized } from "../../lib/query/rpc";
 import { errorText } from "../../lib/query/user-error";
 import { useIdentityConfirmation } from "../account/ConfirmIdentityDialog";
-import { SuccessPop } from "../ai/primitives";
 import { SettingsRow } from "./SettingsRows";
 
 export function AccountDataSettings({
   onImported,
   onImportAgent,
+  exportOnly = false,
 }: {
   onImported?: () => Promise<void>;
   onImportAgent?: () => void;
+  exportOnly?: boolean;
 }) {
   const { t } = useLingui();
   const { withIdentityConfirmation, identityDialog } = useIdentityConfirmation();
   const fileInput = useRef<HTMLInputElement>(null);
-  const [imported, setImported] = useState(false);
   const transfer = useSave({
     save: async (action: "export" | File, rpc) => {
       if (action === "export") {
@@ -56,19 +56,42 @@ export function AccountDataSettings({
       );
       return true;
     },
-    onSaved: setImported,
+    onSaved: (imported) => {
+      if (imported) toast.success(t`Imported`);
+    },
+    onFailed: (error) => {
+      if (!isIdentityConfirmationRequired(error))
+        toast.error(errorText(error, t`Could not continue`));
+    },
   });
   const pending = transfer.pending ? (transfer.input === "export" ? "export" : "import") : null;
-  const error =
-    !transfer.error || isIdentityConfirmationRequired(transfer.error)
-      ? null
-      : errorText(transfer.error, t`Could not continue`);
 
   function start(action: "export" | File) {
     if (pending) return;
-    setImported(false);
     transfer.run(action);
   }
+
+  const exportButton = (
+    <Button
+      variant={exportOnly ? "default" : "secondary"}
+      size={exportOnly ? "default" : "sm"}
+      aria-label={t`Export data`}
+      data-testid="account-export"
+      disabled={pending !== null}
+      aria-busy={pending === "export"}
+      onClick={() => start("export")}
+    >
+      {pending === "export" ? <Spinner aria-hidden /> : null}
+      <Trans>Export</Trans>
+    </Button>
+  );
+  if (exportOnly)
+    return (
+      <>
+        {exportButton}
+        {identityDialog}
+      </>
+    );
 
   return (
     <>
@@ -76,19 +99,7 @@ export function AccountDataSettings({
         label={<Trans>Your data</Trans>}
         control={
           <>
-            {imported ? <SuccessPop label={t`Done`} /> : null}
-            <Button
-              variant="secondary"
-              size="sm"
-              aria-label={t`Export data`}
-              data-testid="account-export"
-              disabled={pending !== null}
-              aria-busy={pending === "export"}
-              onClick={() => start("export")}
-            >
-              {pending === "export" ? <Spinner aria-hidden /> : null}
-              <Trans>Export</Trans>
-            </Button>
+            {exportButton}
             <Button
               variant="secondary"
               size="sm"
@@ -115,13 +126,7 @@ export function AccountDataSettings({
             />
           </>
         }
-      >
-        {error ? (
-          <p role="alert" className="mt-2 text-body-sm text-destructive">
-            {error}
-          </p>
-        ) : null}
-      </SettingsRow>
+      />
       {onImportAgent ? (
         <SettingsRow
           label={<Trans>Agent from another app</Trans>}

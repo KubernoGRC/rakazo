@@ -65,6 +65,12 @@ import {
   ComposioConnector,
   isComposioEnabled,
 } from "../../providers/integration/composio/composio-connector.js";
+import type { DigitalOceanEnvironmentValues } from "../../providers/integration/digitalocean/digitalocean-connector.js";
+import {
+  DigitalOceanConnector,
+  digitalOceanConfigFromEnv,
+  isDigitalOceanEnabled,
+} from "../../providers/integration/digitalocean/digitalocean-connector.js";
 import type { PipedreamEnvironmentValues } from "../../providers/integration/pipedream/pipedream-connector.js";
 import {
   isPipedreamEnabled,
@@ -90,7 +96,7 @@ import { createJobReconciler } from "../wakeups/job-reconciler.js";
  * Settings the run runtime reads. The API passes its parsed env, so its test overrides apply;
  * the worker passes `runRuntimeEnvFromProcess`.
  */
-export interface RunRuntimeEnv extends PipedreamEnvironmentValues {
+export interface RunRuntimeEnv extends PipedreamEnvironmentValues, DigitalOceanEnvironmentValues {
   dataDir: string;
   composioApiKey: string | undefined;
   cursorApiKey: string | undefined;
@@ -148,6 +154,7 @@ export function runRuntimeEnvFromProcess(source: NodeJS.ProcessEnv): RunRuntimeE
     pipedreamClientSecret: source.PIPEDREAM_CLIENT_SECRET,
     pipedreamProjectId: source.PIPEDREAM_PROJECT_ID,
     pipedreamEnvironment: source.PIPEDREAM_ENVIRONMENT,
+    digitaloceanActionGatewayToken: source.DIGITALOCEAN_ACTION_GATEWAY_TOKEN,
     deploymentLabs: deploymentLabsFromEnv(source),
     ...phoneCallSettings(source),
     maxUploadSizeBytes: uploadSizeFromEnv(source),
@@ -211,6 +218,10 @@ export function createConnectorRuntime(
   const pipedream =
     overrides.pipedream ??
     (isPipedreamEnabled(pipedreamConfig) ? new PipedreamConnector(pipedreamConfig) : undefined);
+  const digitalOceanConfig = digitalOceanConfigFromEnv(env);
+  const digitalocean = isDigitalOceanEnabled(digitalOceanConfig)
+    ? new DigitalOceanConnector(digitalOceanConfig)
+    : undefined;
   const installed = new InstalledConnectorProvider(
     prisma,
     secrets,
@@ -224,6 +235,7 @@ export function createConnectorRuntime(
         ? new ComposioConnector({ apiKey: env.composioApiKey })
         : undefined),
     pipedream,
+    digitalocean,
   });
   const stack = createConnectorStack(
     composio,
@@ -250,6 +262,7 @@ export function createConnectorRuntime(
     mcp,
     mcpEvents,
     pipedream,
+    digitalocean,
     installed,
     integrationSettings,
     stack,
@@ -484,7 +497,11 @@ export function createRunReconciler(
     ),
     reconcileAuditLog: createAuditLogReconciler(prisma, auditLogConfig()),
     reconcileChatHistoryRetention:
-      chatHistoryDays === null ? undefined : createChatHistoryPruner(prisma, chatHistoryDays),
+      chatHistoryDays === null
+        ? undefined
+        : createChatHistoryPruner(prisma, chatHistoryDays, {
+            onPinsRemoved: (spaceId) => deps.events.publishSpaceChange?.(spaceId, "messagePins"),
+          }),
     reconcileNativeCalendarRetention: createRetentionPruner(
       "native_calendar_requests",
       (now) => pruneExpiredNativeCalendarRequests(prisma, now),
