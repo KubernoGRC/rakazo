@@ -3861,7 +3861,9 @@ describe("MCP OAuth", () => {
         expect(written(secrets)).not.toContain("evil.example.test/token");
       });
 
-      it("still mirrors discovery for a client that takes precedence over the default", async () => {
+      // Fork: the default supersedes the registered client, so its discovery never comes from the
+      // MCP server's mirror either.
+      it("never mirrors discovery for a listed server, even with a client registered earlier", async () => {
         vi.stubGlobal(
           "fetch",
           vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
@@ -3902,9 +3904,7 @@ describe("MCP OAuth", () => {
           defaults,
         );
 
-        const started = await begin(broker);
-
-        expect(authorizationUrlOf(started).searchParams.get("client_id")).toBe("registered-client");
+        await expect(begin(broker)).rejects.toThrow();
       });
 
       it("reports whether a default client covers a server's endpoint", async () => {
@@ -3958,20 +3958,71 @@ describe("MCP OAuth", () => {
         expect(written(secrets)).not.toContain("default-secret");
       });
 
-      it("prefers the client the user entered", async () => {
-        nonRegisteringAuthServer(() => undefined);
-        const { broker } = brokerWithMaterial({ oauthClient }, {}, defaults);
+      // Fork: the operator's default supersedes a client the user entered for a listed server
+      // (docs/fork-default-client-precedence.md).
+      it("uses the default over the client the user entered", async () => {
+        const requested = nonRegisteringAuthServer(() => undefined);
+        const { broker, secrets } = brokerWithMaterial({ oauthClient }, {}, defaults);
 
         const started = await begin(broker);
 
         const url = authorizationUrlOf(started);
-        expect(url.searchParams.get("client_id")).toBe("registered-client");
-        // The default's scope and parameters belong to the default alone.
-        expect(url.searchParams.has("scope")).toBe(false);
-        expect(url.searchParams.has("access_type")).toBe(false);
+        expect(url.searchParams.get("client_id")).toBe("default-client");
+        expect(url.searchParams.get("scope")).toBe("mail.read mail.send");
+        expect(url.searchParams.get("access_type")).toBe("offline");
+        expect(requested.join("\n")).not.toContain("registered-secret");
+        // The user's own client stays stored, unbound to the default's issuer.
+        expect(written(secrets)).toContain("registered-client");
+        expect(written(secrets)).not.toContain("default-secret");
       });
 
-      it("prefers a client the authorization server already registered", async () => {
+      it("keeps the user's client for a server the operator did not list", async () => {
+        nonRegisteringAuthServer(() => undefined);
+        const listed = parseMcpOAuthDefaultClients(
+          JSON.stringify({
+            "https://auth.example.test": {
+              client_id: "default-client",
+              client_secret: "default-secret",
+              servers: ["https://trusted.example.test"],
+            },
+          }),
+        );
+        const { broker } = brokerWithMaterial({ oauthClient }, {}, listed);
+
+        const started = await begin(broker);
+
+        expect(authorizationUrlOf(started).searchParams.get("client_id")).toBe("registered-client");
+      });
+
+      it("exchanges the code with the default's secret, not the user's own client", async () => {
+        let authorization: string | null = null;
+        nonRegisteringAuthServer((request) => {
+          authorization = request.headers.get("authorization");
+          return undefined;
+        });
+        const sessionId = "5b7d9f1a-3c5e-4a7b-9d1f-2e4a6c8e0b3d";
+        const { broker, prisma } = brokerWithMaterial(
+          { oauthClient, oauth: discovered },
+          {},
+          defaults,
+        );
+        prisma.mcpOAuthSession.findFirst.mockResolvedValue(exchangeSession(sessionId));
+
+        await broker.complete({
+          sessionId,
+          code: "authorization-code",
+          state: sessionId,
+          spaceId: "workspace-1",
+          userId: "user-1",
+        });
+
+        expect(authorization).toBe(
+          `Basic ${Buffer.from("default-client:default-secret").toString("base64")}`,
+        );
+      });
+
+      // Fork: the default supersedes a client registered earlier too.
+      it("uses the default over a client the authorization server already registered", async () => {
         nonRegisteringAuthServer(() => undefined);
         const { broker } = brokerWithMaterial(
           { oauth: { clientInformation: { client_id: "registered-dynamically" } } },
@@ -3981,9 +4032,7 @@ describe("MCP OAuth", () => {
 
         const started = await begin(broker);
 
-        expect(authorizationUrlOf(started).searchParams.get("client_id")).toBe(
-          "registered-dynamically",
-        );
+        expect(authorizationUrlOf(started).searchParams.get("client_id")).toBe("default-client");
       });
 
       it("never writes the default client into the stored credential or the sign-in session", async () => {
@@ -4060,17 +4109,27 @@ describe("MCP OAuth", () => {
         expect(broker.defaultClientSecrets()).toEqual(["default-secret"]);
       });
 
-      it("refreshes through the client a grant was registered with, not a later default", async () => {
+      // Fork: a listed server's grant refreshes through the default, whatever client obtained it.
+      it("refreshes through the default, not the client a grant was registered with", async () => {
         const server = rotatingAuthServer();
+        const authorizations: Array<string | null> = [];
+        const recording = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+          authorizations.push(new Request(input, init).headers.get("authorization"));
+          return server.fetch(input, init);
+        });
         const registered = expiringMaterial(EXPIRED()).oauth;
         const shared = sharedCredentials({
+          oauthClient,
           oauth: { ...registered, clientInformation: { client_id: "registered-client" } },
         });
-        const { provider } = await shared.startProcess(server.fetch, false, defaults);
+        const { provider } = await shared.startProcess(recording as typeof fetch, false, defaults);
 
-        await expect(provider.tokens()).resolves.toMatchObject({ access_token: "access-1" });
+        await provider.tokens();
 
-        expect(server.requests[0]?.get("client_id")).toBe("registered-client");
+        expect(server.requests[0]?.get("client_id")).not.toBe("registered-client");
+        expect(authorizations).toEqual([
+          `Basic ${Buffer.from("default-client:default-secret").toString("base64")}`,
+        ]);
       });
 
       it("refreshes a grant the default client obtained, without storing the default", async () => {

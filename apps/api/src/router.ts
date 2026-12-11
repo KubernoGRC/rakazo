@@ -227,6 +227,8 @@ export interface RouterDeps {
     integrationsCatalogUrl?: string;
     pluginShareCardsUrl?: string;
     mcpAllowPrivateEndpoint?: boolean;
+    /** Exact DNS names user MCP servers may reach on private addresses. */
+    mcpPrivateEndpointHosts?: readonly string[];
     desktopHostChoiceEnabled?: boolean;
     computerSettingsEnabled?: boolean;
     /** The apps this deployment registered with computer providers, so accounts sign in to them. */
@@ -314,6 +316,7 @@ export function routerEnv(env: AppEnv): RouterDeps["env"] {
     integrationsCatalogUrl: env.integrationsCatalogUrl,
     pluginShareCardsUrl: env.pluginShareCardsUrl,
     mcpAllowPrivateEndpoint: env.mcpAllowPrivateEndpoint,
+    mcpPrivateEndpointHosts: env.mcpStdio.privateEndpointHosts,
     desktopHostChoiceEnabled: Boolean(env.desktopStackToken),
     computerSettingsEnabled: env.computerSettingsEnabled,
     computerSignInClients: computerProviderRegistry.flatMap(

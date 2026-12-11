@@ -21,6 +21,7 @@ import {
   serversAfterSwitch,
   servesBundledRenderer,
   sessionPartitionForServerUrl,
+  usesAccessIdentity,
 } from "./setup-config.js";
 
 describe("server address normalization", () => {
@@ -420,4 +421,17 @@ describe("saved servers", () => {
   it("never lists this computer, which setup has to start", () => {
     expect(serversAfterSwitch(local, [team], cloud)).toEqual([team]);
   });
+});
+
+describe("access identity servers", () => {
+  it("recognises the access-identity sign-in mode", () => {
+    expect(usesAccessIdentity({ passwordAuth: false, sso: null, accessIdentity: true })).toBe(true);
+  });
+
+  it.each([{ passwordAuth: true, sso: null }, { accessIdentity: "true" }, null, "accessIdentity"])(
+    "leaves other servers alone: %j",
+    (value) => {
+      expect(usesAccessIdentity(value)).toBe(false);
+    },
+  );
 });

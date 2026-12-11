@@ -1,5 +1,6 @@
 {
   "apps/api/src/account/account-import.ts": 1,
+  "apps/api/src/app.ts": 1,
   "apps/api/src/threads/thread-target.ts": 1,
   "apps/mobile/modules/rakazo-notifications/android/src/main/java/com/rakazo/notifications/RakazoNotificationService.kt": 1,
   "apps/web/src/pages/space/Artifacts.tsx": 1,

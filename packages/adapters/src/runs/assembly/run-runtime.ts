@@ -36,6 +36,11 @@ import { browserEgressRouteIssuer } from "../../computers/browser-egress-run.js"
 import { createIdleComputerSweeper } from "../../computers/computer-idle.js";
 import { reconcileComputerUpdates } from "../../computers/computer-update.js";
 import { createConnectorStack } from "../../integrations/connector-registry.js";
+import type { DeploymentConnectorConfig } from "../../integrations/deployment-connectors.js";
+import {
+  deploymentConnectorConfigFromEnv,
+  deploymentConnectorProviders,
+} from "../../integrations/deployment-connectors.js";
 import type { RemoteConnectorDependencies } from "../../integrations/installed-connectors.js";
 import { InstalledConnectorProvider } from "../../integrations/installed-connectors.js";
 import { IntegrationProviderSettings } from "../../integrations/integration-provider-settings.js";
@@ -116,6 +121,8 @@ export interface RunRuntimeEnv extends PipedreamEnvironmentValues, DigitalOceanE
   mcpAllowPrivateEndpoint: boolean;
   /** Clients registered for every user, keyed by authorization server (MCP_OAUTH_DEFAULT_CLIENTS). */
   mcpOAuthDefaultClients: McpOAuthDefaultClients;
+  /** Fork: deployment-owned connectors; see docs/fork-deployment-connectors.md. */
+  deploymentConnectors: DeploymentConnectorConfig;
   deploymentLabs: LabFeature[];
   phoneCallsEnabled: boolean;
   phoneCallRingSeconds: number;
@@ -153,6 +160,7 @@ export function runRuntimeEnvFromProcess(source: NodeJS.ProcessEnv): RunRuntimeE
     mcpStdio: mcpStdioOptionsFromEnv(source),
     mcpAllowPrivateEndpoint: source.MCP_ALLOW_PRIVATE_ENDPOINT === "true",
     mcpOAuthDefaultClients: parseMcpOAuthDefaultClients(source.MCP_OAUTH_DEFAULT_CLIENTS),
+    deploymentConnectors: deploymentConnectorConfigFromEnv(source),
     pipedreamClientId: source.PIPEDREAM_CLIENT_ID,
     pipedreamClientSecret: source.PIPEDREAM_CLIENT_SECRET,
     pipedreamProjectId: source.PIPEDREAM_PROJECT_ID,
@@ -246,14 +254,21 @@ export function createConnectorRuntime(
     pipedream,
     digitalocean,
   });
-  const stack = createConnectorStack(composio, [
-    installed,
-    ...integrationSettings
-      .providers()
-      .filter((provider) => !composio || provider.describe().id !== "composio"),
-    mcp,
-    ...(overrides.connectors ?? []),
-  ]);
+  const stack = createConnectorStack(
+    composio,
+    deploymentConnectorProviders(
+      env.deploymentConnectors,
+      [
+        installed,
+        ...integrationSettings
+          .providers()
+          .filter((provider) => !composio || provider.describe().id !== "composio"),
+        mcp,
+        ...(overrides.connectors ?? []),
+      ],
+      network,
+    ),
+  );
   integrationSettings.warmDirectories();
   const userCloudAgents = new T3CodeConnections(prisma, mcpOAuth, {
     ...network,
@@ -284,6 +299,7 @@ type SetByRunRuntime =
   | "listConnectedPlugins"
   | "secrets"
   | "mcpAllowPrivateEndpoint"
+  | "mcpPrivateEndpointHosts"
   | "deploymentModelKey"
   | "deploymentModelConfigured"
   | "dataDir"
@@ -382,8 +398,10 @@ export function createRunRuntime(
       env.composioApiKey ?? "",
       env.cursorApiKey ?? "",
       process.env.TYPESAFE_API_KEY ?? "",
+      env.deploymentConnectors.mcp?.token ?? "",
     ].filter(Boolean),
     mcpAllowPrivateEndpoint: env.mcpAllowPrivateEndpoint,
+    mcpPrivateEndpointHosts: env.mcpStdio.privateEndpointHosts,
     deploymentModelKey: env.deploymentModelKey,
     deploymentModelConfigured: env.deploymentModelConfigured,
     dataDir: env.dataDir,
