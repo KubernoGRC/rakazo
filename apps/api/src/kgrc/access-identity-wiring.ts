@@ -54,12 +54,15 @@ export function createForkAccess(
   {
     prisma,
     pushTokens,
+    createVerifier = createAccessVerifier,
   }: {
     prisma: PrismaClient;
     pushTokens: { endSession(userId: string, sessionId: string): Promise<unknown> };
+    /** Tests pass a stand-in; the real checks are tested in @rakazo/auth. */
+    createVerifier?: typeof createAccessVerifier;
   },
 ): ForkAccess {
-  const verifier = env.accessIdentity ? createAccessVerifier(env.accessIdentity) : undefined;
+  const verifier = env.accessIdentity ? createVerifier(env.accessIdentity) : undefined;
   const sessionBound = verifier
     ? createAccessSessionBinding(verifier, {
         linkedSubject: async (userId) =>

@@ -20,7 +20,7 @@ import type { ToolRequest } from "./run-tool-request.js";
  * - `input_requested`: it is waiting for protected input from the owner.
  * - `cancelled`: the run was cancelled while it was in flight.
  */
-export type ToolCallOutcome =
+type ToolCallOutcome =
   | "ok"
   | "error"
   | "refused"
@@ -34,7 +34,7 @@ export type ToolCallOutcome =
  * standing rule or the reviewer allowed a call that would otherwise ask, and `none` when it
  * needed no approval.
  */
-export type ToolCallApproval = "person" | "policy" | "none";
+type ToolCallApproval = "person" | "policy" | "none";
 
 /** What the dispatcher tells the audit as a call moves through resolution and its gate. */
 export interface ToolCallAudit {
@@ -134,7 +134,7 @@ export function toolCallOutcome(
  * completions are recorded from the runtime's completion callback instead. `run_subagent`
  * always goes through the dispatcher, which records it.
  */
-export const RUNTIME_OWNED_TOOLS: ReadonlySet<string> = new Set(["ask_user", "request_takeover"]);
+const RUNTIME_OWNED_TOOLS: ReadonlySet<string> = new Set(["ask_user", "request_takeover"]);
 
 /** Record `tool.called` for a runtime-owned tool from its completion. Others are ignored. */
 export async function recordRuntimeToolCall(
@@ -204,7 +204,7 @@ function canonicalJson(value: unknown): string {
  * The host a call reached: the hostname of a remote MCP server's endpoint, or `stdio:` and the
  * command and package of a local one. Other connectors have no single host and get none.
  */
-export async function toolCallHost(
+async function toolCallHost(
   ctx: RunContext,
   route: ConnectorRoute | undefined,
 ): Promise<string | undefined> {

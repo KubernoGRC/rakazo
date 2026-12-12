@@ -12,8 +12,12 @@ upstream's behaviour.
 
 - The user's client stays stored, untouched, and is never sent to that authorization
   server: not in the authorization request, the code exchange or a refresh.
-- A grant obtained through the user's client refreshes through the default, so it fails
-  and the user signs in again once.
+- The override needs saved discovery whose authorization and token endpoints sit on the
+  issuer's origin. A grant saved earlier may hold the MCP server's own metadata, which can
+  name any token endpoint, so it keeps using the user's client until the next sign-in, which
+  discovers at the issuer. The operator's secret never goes to an endpoint off the issuer.
+- A grant obtained through the user's client with issuer-owned discovery refreshes through
+  the default, so it fails and the user signs in again once.
 - Discovery for a listed server always comes from the authorization server itself, never
   from metadata the MCP server mirrors.
 - Like upstream's defaults, none of this applies to stdio servers.
@@ -31,4 +35,5 @@ saved in **Settings** replaces the environment's. This replaced the fork's own
 - `packages/adapters/src/mcp/mcp-oauth.test.ts`: upstream's precedence cases, rewritten to
   this behaviour.
 
-Everything else is in `packages/adapters/src/mcp/mcp-oauth-default-client-precedence.ts`.
+Everything else is in `packages/adapters/src/mcp/mcp-oauth-default-client-precedence.ts` and its
+test.

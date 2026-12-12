@@ -11,7 +11,7 @@ import { clearSpaceSelection } from "../../lib/query/rpc";
  * sign-in page exchanges that for a session instead of offering its own sign-in.
  * See docs/fork-access-identity.md.
  */
-export type AccessOutcome = "refused" | "unavailable" | null;
+type AccessOutcome = "refused" | "unavailable" | null;
 
 export function useAccessIdentitySignIn(
   accessIdentity: boolean,

@@ -95,9 +95,17 @@ conflict with them:
   file near the cap go in a fork-owned module with a one-line call site. Where upstream
   itself fills a file to the cap, even those call sites go over, so the file is listed in
   `scripts/checks/ratchets/max-file-lines.baseline.json` rather than reshaping upstream
-  code: `apps/api/src/app.ts`, `apps/desktop/src/main/main.ts` and
-  `packages/adapters/src/mcp/remote-mcp.ts` since the 2026-11-30 sync. Drop an entry once
-  the file is back under the cap (`node scripts/checks/ratchets.mjs --tighten max-file-lines`).
+  code: `apps/api/src/app.ts`. Drop an entry once the file is back under the cap
+  (`node scripts/checks/ratchets.mjs --tighten max-file-lines`).
+- **Module mocks.** Upstream's ratchets forbid new `vi.mock` in adapters and API tests. Fork
+  tests take their stand-ins as parameters instead (`createForkAccess`'s `createVerifier`).
+  The one exception is `packages/adapters/src/runs/tools/tool-call-event.test.ts`, whose
+  dispatcher cases drive upstream's `applyTool` through the same module mocks upstream's
+  own `run-tools*.test.ts` files use. It is listed in
+  `scripts/checks/ratchets/no-module-mocks-in-adapters-tests.baseline.json` rather than
+  reshaping upstream's dispatcher.
+- **Exports.** Upstream's `no-unreferenced-exports` check rejects an export no other file
+  mentions, so fork modules export only what another file imports.
 - **Pinned private MCP hosts** live in `packages/adapters/src/mcp/pinned-host.ts`.
   `remote-mcp.ts` keeps only its call sites, which also keeps that file under upstream's
   1000-line limit (`scripts/checks/ratchets`).
@@ -164,12 +172,6 @@ images **by digest** from the job summary, never by tag.
 
 ## Dependency overrides ahead of upstream
 
-These entries in `pnpm-workspace.yaml`'s `overrides` are fork-only security
-bumps. Upstream's `main` still resolves the vulnerable versions, so each sync
-must keep them. Drop an entry, and re-lock, once upstream's lockfile resolves
-the fixed version or later by itself.
-
-| Entry                    | Upstream had | Reason                                                                                                                                |
-| ------------------------ | ------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `ws@>=8 <8.23.0: 8.23.0` | `8.22.0`     | High-severity advisory, fixed in 8.23.0. Replaces upstream's `ws@>=8 <8.21.1: 8.22.0` line, so a sync conflicts on it: keep this one. |
-| `vite@>=8 <8.3.7: 8.3.7` | `8.3.5`      | Critical advisory, fixed in 8.3.7. Build tooling only; no vite server runs in the image.                                              |
+None at the moment. When a security fix can't wait for upstream, add the override to
+`pnpm-workspace.yaml`, list it here with the version upstream had, and drop it once
+upstream's lockfile resolves the fixed version by itself.
