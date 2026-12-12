@@ -11,9 +11,9 @@ import { callRemoteMcpTool, listRemoteMcpTools } from "../mcp/remote-mcp.js";
 import { redactConnectorPayload, sanitizeConnectorError } from "./connector-safety.js";
 
 /** Connector id of the deployment-owned MCP server. User-added sources never use it. */
-export const DEPLOYMENT_CONNECTOR_ID = "deployment";
+const DEPLOYMENT_CONNECTOR_ID = "deployment";
 
-export interface DeploymentMcpConfig {
+interface DeploymentMcpConfig {
   endpoint: string;
   token?: string;
   /** Exempt exactly the endpoint's hostname from the private-address block. */

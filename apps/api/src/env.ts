@@ -3,6 +3,7 @@ import type { WorkspaceExportLimits } from "@rakazo/adapter-kit";
 import type {
   ApnsVoipConfig,
   DeploymentConnectorConfig,
+  McpOAuthDefaultClients,
   MessagingEnvironmentValues,
   SandboxProviderOptions,
 } from "@rakazo/adapters";
@@ -17,6 +18,7 @@ import {
   mcpStdioOptionsFromEnv,
   messagingEnvFromProcess,
   openAiCompatAllowPublicHosts,
+  parseMcpOAuthDefaultClients,
   resolveCloudAgentProvider,
   resolveDeploymentModel,
   resolveSandboxProvider,
@@ -26,7 +28,7 @@ import {
   workspaceSaveLimits,
 } from "@rakazo/adapters";
 import type { AccessIdentityConfig, OidcConfig, SocialAuthConfig } from "@rakazo/auth";
-import { oidcAuthorizationParams, socialAuthFromFields } from "@rakazo/auth";
+import { API_KEY_RATE_LIMIT, oidcAuthorizationParams, socialAuthFromFields } from "@rakazo/auth";
 import type { LabFeature, MinimumClientBuilds, NavLink } from "@rakazo/contracts";
 import {
   isPrivateNetworkHost,
@@ -39,6 +41,7 @@ import {
   attachmentCountFromEnv,
   parseEnvFlag,
   phoneCallSettings,
+  positiveIntFromEnv,
   SIGNUPS_ENABLED_VALUES,
   signupsOpen,
   uploadSizeFromEnv,
@@ -57,6 +60,7 @@ import {
 import { getLogger, monitoringPseudonymSecret } from "@rakazo/logging";
 import type { CreditCode } from "./billing/credit-codes.js";
 import { parseCreditCodes } from "./billing/credit-codes.js";
+import { MAX_API_KEYS_PER_ACCOUNT } from "./bot-access/api-key-routes.js";
 import type { DeploymentVoice } from "./voice/deployment-config.js";
 import { deploymentVoiceFromEnv } from "./voice/deployment-config.js";
 
@@ -82,6 +86,7 @@ export interface AppEnv extends MessagingEnvironmentValues {
   accessExemptWebhooks?: string[];
   nodeEnv: string;
   desktopStackToken?: string;
+  desktopPhonePairing?: boolean;
   databaseUrl: string;
   realtimeDatabaseUrl: string;
   authSecret: string;
@@ -130,10 +135,18 @@ export interface AppEnv extends MessagingEnvironmentValues {
   /** What one computer save may copy; the worker reads the same setting. */
   workspaceSaveLimits: WorkspaceExportLimits;
   maxAttachmentsPerMessage: number;
+  /** Maximum API keys one account may hold (MAX_API_KEYS_PER_ACCOUNT, default 50). */
+  maxApiKeysPerAccount: number;
+  /** Requests one API key or MCP OAuth client may make per minute (API_KEY_REQUESTS_PER_MINUTE, default 60). */
+  apiKeyRequestsPerMinute: number;
   /** Bot replies longer than this are read aloud as a summary; unset reads every reply in full. */
   voiceSummaryMinChars: number | undefined;
   sandboxSupervisorUrl: string;
   sandboxSupervisorToken: string | undefined;
+  /** Opt-in private URL of the Compose updater sidecar (RAKAZO_UPDATER_URL). */
+  updaterUrl: string | undefined;
+  /** Shared bearer token for the updater sidecar (RAKAZO_UPDATER_TOKEN). */
+  updaterToken: string | undefined;
   screenProxySecret: string;
   sandboxProvider: string;
   cloudAgentProvider: string;
@@ -153,6 +166,7 @@ export interface AppEnv extends MessagingEnvironmentValues {
   composioApiKey: string | undefined;
   /** Optional integrations.sh-compatible catalog base URL. */
   integrationsCatalogUrl: string | undefined;
+  pluginShareCardsUrl: string | undefined;
   pipedreamClientId: string | undefined;
   pipedreamClientSecret: string | undefined;
   pipedreamProjectId: string | undefined;
@@ -195,6 +209,8 @@ export interface AppEnv extends MessagingEnvironmentValues {
   mcpStdio: ReturnType<typeof mcpStdioOptionsFromEnv>;
   /** Deployment-owner escape for remote MCP on RFC1918 / Docker-network hosts. */
   mcpAllowPrivateEndpoint: boolean;
+  /** Clients registered for every user, keyed by authorization server (MCP_OAUTH_DEFAULT_CLIENTS). */
+  mcpOAuthDefaultClients: McpOAuthDefaultClients;
   /** Deployment-owned MCP server, offered beside user-added connectors. */
   deploymentConnectors: DeploymentConnectorConfig;
   port: number;
@@ -344,6 +360,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     databaseUrl: required(source, "DATABASE_URL"),
     realtimeDatabaseUrl: source.REALTIME_DATABASE_URL ?? required(source, "DATABASE_URL"),
     desktopStackToken: optional(source.RAKAZO_DESKTOP_STACK_TOKEN),
+    desktopPhonePairing: source.RAKAZO_DESKTOP_PHONE_PAIRING === "true",
     authSecret,
     authUrl: absoluteHttpOrigin(source.BETTER_AUTH_URL, webOrigin, "BETTER_AUTH_URL"),
     webOrigin,
@@ -378,6 +395,18 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     maxUploadSizeBytes: uploadSizeFromEnv(source),
     workspaceSaveLimits: workspaceSaveLimits(source),
     maxAttachmentsPerMessage: attachmentCountFromEnv(source),
+    maxApiKeysPerAccount: positiveIntFromEnv(
+      "MAX_API_KEYS_PER_ACCOUNT",
+      source.MAX_API_KEYS_PER_ACCOUNT,
+      MAX_API_KEYS_PER_ACCOUNT,
+      2_147_483_647,
+    ),
+    apiKeyRequestsPerMinute: positiveIntFromEnv(
+      "API_KEY_REQUESTS_PER_MINUTE",
+      source.API_KEY_REQUESTS_PER_MINUTE,
+      API_KEY_RATE_LIMIT.maxRequests,
+      2_147_483_647,
+    ),
     deploymentVoice: deploymentVoiceFromEnv(
       source.DEPLOYMENT_VOICE,
       source.MCP_ALLOW_PRIVATE_ENDPOINT === "true",
@@ -386,6 +415,8 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     sandboxSupervisorUrl: source.SANDBOX_SUPERVISOR_URL ?? "http://127.0.0.1:7091",
     sandboxSupervisorToken:
       sandboxProvider === "docker" ? resolveSupervisorToken(source) : undefined,
+    updaterUrl: updaterUrlFromEnv(source.RAKAZO_UPDATER_URL),
+    updaterToken: optional(source.RAKAZO_UPDATER_TOKEN),
     screenProxySecret: resolveScreenProxySecret(source),
     sandboxProvider,
     cloudAgentProvider,
@@ -405,6 +436,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     },
     composioApiKey: source.COMPOSIO_API_KEY,
     integrationsCatalogUrl: optional(source.INTEGRATIONS_CATALOG_URL),
+    pluginShareCardsUrl: optional(source.PLUGIN_SHARE_CARDS_URL),
     pipedreamClientId: optional(source.PIPEDREAM_CLIENT_ID),
     pipedreamClientSecret: optional(source.PIPEDREAM_CLIENT_SECRET),
     pipedreamProjectId: optional(source.PIPEDREAM_PROJECT_ID),
@@ -443,6 +475,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
       .filter(Boolean),
     mcpStdio: mcpStdioOptionsFromEnv(source),
     mcpAllowPrivateEndpoint: source.MCP_ALLOW_PRIVATE_ENDPOINT === "true",
+    mcpOAuthDefaultClients: parseMcpOAuthDefaultClients(source.MCP_OAUTH_DEFAULT_CLIENTS),
     deploymentConnectors: deploymentConnectorConfigFromEnv(source),
     port: Number(source.API_PORT ?? 3100),
     gitSha: optional(source.GIT_SHA) ?? optional(source.RAKAZO_GIT_SHA),
@@ -534,6 +567,21 @@ function applePrivateKey(source: NodeJS.ProcessEnv): string | undefined {
   } catch (cause) {
     throw new Error("APPLE_PRIVATE_KEY_FILE could not be read", { cause });
   }
+}
+
+function updaterUrlFromEnv(raw: string | undefined): string | undefined {
+  const value = optional(raw);
+  if (!value) return undefined;
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new Error("RAKAZO_UPDATER_URL must be an http:// or https:// URL.");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("RAKAZO_UPDATER_URL must be an http:// or https:// URL.");
+  }
+  return value.replace(/\/+$/, "");
 }
 
 /**

@@ -33,7 +33,7 @@ export const ACCESS_IDENTITY_METHOD = "access-identity";
 /** The Better Auth `account.providerId` that records an access identity link. */
 export const ACCESS_PROVIDER_ID = "access-identity";
 /** Tolerated clock difference for `exp` and `nbf`, in seconds. */
-export const ACCESS_CLOCK_SKEW_SECONDS = 60;
+const ACCESS_CLOCK_SKEW_SECONDS = 60;
 /** How recent `iat` must be for an assertion to count as re-authentication. */
 export const ACCESS_FRESH_AGE_SECONDS = 5 * 60;
 
@@ -62,7 +62,7 @@ export interface AccessIdentity {
 export type AccessVerdict = ({ ok: true } & AccessIdentity) | { ok: false; reason: AccessRefusal };
 
 /** The stored link key: issuer and subject, which an access proxy never reuses together. */
-export function accessSubjectKey(issuer: string, subject: string): string {
+function accessSubjectKey(issuer: string, subject: string): string {
   return `${issuer} ${subject}`;
 }
 
@@ -181,7 +181,7 @@ function decodeJson(part: string): Record<string, unknown> | undefined {
 }
 
 /** RSA signing keys by `kid`. Keys for another use or algorithm are ignored. */
-export function parseKeySet(text: string): KeySet {
+function parseKeySet(text: string): KeySet {
   const document: unknown = JSON.parse(text);
   const entries =
     typeof document === "object" && document !== null && "keys" in document
@@ -235,7 +235,7 @@ export function accessIdentityClosesPath(path: string): boolean {
 type Adapter = GenericEndpointContext["context"]["internalAdapter"];
 
 /** The access subject an account is linked to, if any. */
-export async function linkedAccessSubject(
+async function linkedAccessSubject(
   adapter: Pick<Adapter, "findAccounts">,
   userId: string,
 ): Promise<string | undefined> {

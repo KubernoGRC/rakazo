@@ -10,7 +10,7 @@ import { MESSAGING_WEBHOOK_BASE_PATH } from "../messaging/messaging-webhook.js";
  * `/internal/health` already refuses anything that came through a proxy; the
  * screen target is called server to server and checks its own bearer secret.
  */
-export const ACCESS_EXEMPT_PATHS: ReadonlySet<string> = new Set([
+const ACCESS_EXEMPT_PATHS: ReadonlySet<string> = new Set([
   "/health",
   "/ready",
   "/internal/health",

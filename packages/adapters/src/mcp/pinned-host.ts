@@ -28,7 +28,7 @@ function normalizeHostname(hostname: string): string {
 }
 
 /** Exact match only: no suffix, wildcard or IP-literal pins. */
-export function isPinnedPrivateHost(hostname: string, policy: PinnedPrivateHostPolicy): boolean {
+function isPinnedPrivateHost(hostname: string, policy: PinnedPrivateHostPolicy): boolean {
   const host = normalizeHostname(hostname);
   return [policy.privateEndpointHost, ...(policy.privateEndpointHosts ?? [])].some((entry) => {
     const pin = entry ? normalizeHostname(entry) : "";
@@ -58,7 +58,7 @@ function isPinnablePrivateAddress(value: string): boolean {
   return first.length === 4 && (Number.parseInt(first, 16) & 0xff00) === 0xfd00;
 }
 
-export function assertPinnedPrivateAddresses(addresses: ResolvedAddress[]): void {
+function assertPinnedPrivateAddresses(addresses: ResolvedAddress[]): void {
   if (
     addresses.length === 0 ||
     addresses.some((entry) => !isPinnablePrivateAddress(entry.address))

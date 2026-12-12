@@ -236,7 +236,10 @@ describe("DeploymentMcpConnector", () => {
       secretId: null,
       config: {},
     };
-    const prisma = { capabilityInstall: { findFirst: async () => install } };
+    const prisma = {
+      capabilityInstall: { findFirst: async () => install },
+      spacePolicy: { findUnique: async () => null },
+    };
     const installed = new InstalledConnectorProvider(
       prisma as unknown as PrismaClient,
       {} as SecretStore,

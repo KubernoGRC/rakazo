@@ -4,22 +4,19 @@ import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import { createForkAccess } from "./access-identity-wiring.js";
 
-const keys = vi.hoisted(() => ({ ready: true }));
+const keys = { ready: true };
 
 /** Accepts exactly the assertion `valid:<subject>`; the real checks are tested in @rakazo/auth. */
-vi.mock("@rakazo/auth", async (original) => ({
-  ...(await original<typeof import("@rakazo/auth")>()),
-  createAccessVerifier: (): AccessVerifier => ({
-    ready: async () => keys.ready,
-    verify: async (headers): Promise<AccessVerdict> => {
-      const value = headers.get("cf-access-jwt-assertion");
-      if (!value) return { ok: false, reason: "missing" };
-      return value.startsWith("valid:")
-        ? { ok: true, email: "person@example.test", subject: value.slice(6), issuedAt: undefined }
-        : { ok: false, reason: "bad_signature" };
-    },
-  }),
-}));
+const createVerifier = (): AccessVerifier => ({
+  ready: async () => keys.ready,
+  verify: async (headers): Promise<AccessVerdict> => {
+    const value = headers.get("cf-access-jwt-assertion");
+    if (!value) return { ok: false, reason: "missing" };
+    return value.startsWith("valid:")
+      ? { ok: true, email: "person@example.test", subject: value.slice(6), issuedAt: undefined }
+      : { ok: false, reason: "bad_signature" };
+  },
+});
 
 const config = {
   issuer: "https://issuer.example.test",
@@ -43,7 +40,7 @@ function fakes(linked: string | undefined) {
       ended.push(sessionId);
     },
   };
-  return { prisma, pushTokens, deleted, ended };
+  return { prisma, pushTokens, createVerifier, deleted, ended };
 }
 
 const current = { session: { id: "s1", userId: "u1" }, user: { id: "u1" } };
@@ -54,8 +51,8 @@ const asserted = (subject: string) =>
 
 describe("fork access identity wiring", () => {
   it("adds nothing when access identity is off", async () => {
-    const { prisma, pushTokens } = fakes(undefined);
-    const fork = createForkAccess({}, { prisma, pushTokens });
+    const { prisma, pushTokens, createVerifier } = fakes(undefined);
+    const fork = createForkAccess({}, { prisma, pushTokens, createVerifier });
     expect(fork.verifier).toBeUndefined();
     expect(fork.capabilities).toEqual({});
     expect(fork.unready).toBeUndefined();
@@ -71,18 +68,20 @@ describe("fork access identity wiring", () => {
   });
 
   it("reads a session without a user as none", async () => {
-    const { prisma, pushTokens } = fakes(undefined);
-    const read = createForkAccess({}, { prisma, pushTokens }).bindSession(async () => ({
-      session: { id: "s1", userId: "u1" },
-    }));
+    const { prisma, pushTokens, createVerifier } = fakes(undefined);
+    const read = createForkAccess({}, { prisma, pushTokens, createVerifier }).bindSession(
+      async () => ({
+        session: { id: "s1", userId: "u1" },
+      }),
+    );
     expect(await read(new Request("http://api.test/"))).toBeNull();
   });
 
   it("reports capabilities, readiness and the gate when access identity is on", async () => {
-    const { prisma, pushTokens } = fakes("subject-1");
+    const { prisma, pushTokens, createVerifier } = fakes("subject-1");
     const fork = createForkAccess(
       { accessIdentity: { ...config, logoutUrl: "/logout" } },
-      { prisma, pushTokens },
+      { prisma, pushTokens, createVerifier },
     );
     expect(fork.verifier).toBeDefined();
     expect(fork.capabilities).toEqual({ accessIdentity: true, accessLogoutUrl: "/logout" });
@@ -99,8 +98,11 @@ describe("fork access identity wiring", () => {
   });
 
   it("keeps a session only for its linked subject and ends it otherwise", async () => {
-    const { prisma, pushTokens, deleted, ended } = fakes("subject-1");
-    const fork = createForkAccess({ accessIdentity: config }, { prisma, pushTokens });
+    const { prisma, pushTokens, createVerifier, deleted, ended } = fakes("subject-1");
+    const fork = createForkAccess(
+      { accessIdentity: config },
+      { prisma, pushTokens, createVerifier },
+    );
     const read = fork.bindSession(async () => current);
     expect(await read(asserted("subject-1"))).toBe(current);
     expect(await read(asserted("subject-2"))).toBeNull();
@@ -109,8 +111,11 @@ describe("fork access identity wiring", () => {
   });
 
   it("ends a foreign session before the auth handler runs", async () => {
-    const { prisma, pushTokens, deleted } = fakes("subject-1");
-    const fork = createForkAccess({ accessIdentity: config }, { prisma, pushTokens });
+    const { prisma, pushTokens, createVerifier, deleted } = fakes("subject-1");
+    const fork = createForkAccess(
+      { accessIdentity: config },
+      { prisma, pushTokens, createVerifier },
+    );
     await fork.beforeAuthHandler(asserted("subject-1"), async () => current);
     expect(deleted).toEqual([]);
     await fork.beforeAuthHandler(asserted("subject-2"), async () => current);

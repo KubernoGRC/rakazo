@@ -5,7 +5,7 @@ import { fetchAuthCapabilities } from "./auth-capabilities";
  * Fork: under access identity the access proxy has already authenticated the
  * visitor, so the sign-in page exchanges its verified assertion for a session.
  */
-export type AccessSignIn =
+type AccessSignIn =
   | { kind: "signed-in"; created: boolean }
   /** The server refused this identity: only the portal can change that. */
   | { kind: "refused" }
