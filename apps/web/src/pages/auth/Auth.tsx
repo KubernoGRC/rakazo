@@ -34,6 +34,7 @@ import { clearComposerDrafts } from "../../lib/composer/composer-draft";
 import { desktopBridge, windowChromeKind } from "../../lib/platform/desktop";
 import { clearSpaceSelection } from "../../lib/query/rpc";
 import { authErrorText, credentialIssueText } from "../../lib/query/user-error";
+import { AccessIdentityStatus, useAccessIdentitySignIn } from "./AccessIdentitySignIn";
 import { PasswordResetUnavailable } from "./PasswordResetUnavailable";
 
 const fieldClass = "mt-2";
@@ -137,6 +138,8 @@ export function AuthPage({
   const presented = Boolean(
     reset?.passwordAuth && providers.length > 0 && mode !== "forgot" && !sent && !codeStep,
   );
+  const accessIdentity = reset?.accessIdentity === true; // Fork: access identity
+  const access = useAccessIdentitySignIn(accessIdentity, navigate, next);
   const passwordFieldId = mode === "in" ? "current-password" : "new-password";
   const title =
     sent || codeStep ? (
@@ -172,8 +175,9 @@ export function AuthPage({
 
   // A server whose only way in is one provider starts it at once, on sign-up too since a first
   // visit lands there, but never after the provider sent back an error. Desktop keeps the click,
-  // as its sign-in opens a window.
+  // as its sign-in opens a window. Fork: under access identity the proxy's sign-in runs instead.
   const onlyProvider =
+    !accessIdentity &&
     (mode === "in" || (mode === "up" && reset?.registrationOpen !== false)) &&
     reset &&
     !reset.passwordAuth &&
@@ -562,6 +566,8 @@ export function AuthPage({
                 <Trans>Retry</Trans>
               </Button>
             </div>
+          ) : accessIdentity ? (
+            <AccessIdentityStatus outcome={access.outcome} retry={access.retry} />
           ) : null}
           {!reset?.passwordAuth && mode !== "forgot" ? (
             <SocialSignInButtons

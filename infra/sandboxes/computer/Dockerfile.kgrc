@@ -1,0 +1,19 @@
+# Fork-owned overlay on the upstream computer image
+# (infra/sandboxes/computer/Dockerfile). The upstream Dockerfile is built
+# unmodified as BASE_IMAGE and every change this fork needs on top lives here,
+# so merging upstream never conflicts.
+#
+# Debian's `novnc` package drags in nodejs (end of life on Debian 12 and 13)
+# and, on Debian 12, Pillow 9.4 and urllib3 1.26. The image uses none of them:
+# it only serves the static noVNC client through websockify.
+# kgrc-drop-novnc-deps.sh purges whichever of them the base release installed,
+# keeps the client files, and checks websockify and openpyxl still work. It
+# runs on bookworm and trixie bases alike, so an upstream move between them
+# needs no change here. Drop it once upstream stops shipping these packages.
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+
+USER root
+COPY --chmod=755 kgrc-drop-novnc-deps.sh /tmp/kgrc-drop-novnc-deps.sh
+RUN /tmp/kgrc-drop-novnc-deps.sh && rm -f /tmp/kgrc-drop-novnc-deps.sh
+USER 1000:1000

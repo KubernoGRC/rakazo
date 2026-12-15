@@ -429,7 +429,14 @@ export async function callMcpToolAsking(
   router: McpElicitationRouter | undefined,
   name: string,
   args: Record<string, unknown>,
-  options: { signal?: AbortSignal; idleMs: number; totalMs: number; asker?: McpCallAsker },
+  options: {
+    signal?: AbortSignal;
+    idleMs: number;
+    totalMs: number;
+    asker?: McpCallAsker;
+    /** Sent as the request `_meta` of the call. */
+    meta?: Record<string, unknown>;
+  },
 ) {
   // The SDK leaves its abort listener attached after a response. Node keeps composite
   // signals with listeners alive, so give the SDK a plain signal and unlink it on return.
@@ -453,7 +460,11 @@ export async function callMcpToolAsking(
     clock,
     signal: callSignal,
   });
-  const { meta } = mcpRequestDecoration(router ? mcpClientCapabilities(true) : undefined);
+  const { meta: capabilities } = mcpRequestDecoration(
+    router ? mcpClientCapabilities(true) : undefined,
+  );
+  // Fork: keep the caller's own request meta (deployment connectors send run, bot, user and space ids).
+  const meta = capabilities || options.meta ? { ...capabilities, ...options.meta } : undefined;
   const request = { name, arguments: args, ...(meta ? { _meta: meta } : {}) };
   try {
     return await askingOwner.run(owner, async () => {
