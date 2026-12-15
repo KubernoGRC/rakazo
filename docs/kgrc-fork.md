@@ -95,8 +95,8 @@ conflict with them:
   file near the cap go in a fork-owned module with a one-line call site. Where upstream
   itself fills a file to the cap, even those call sites go over, so the file is listed in
   `scripts/checks/ratchets/max-file-lines.baseline.json` rather than reshaping upstream
-  code: `apps/api/src/app.ts`. Drop an entry once the file is back under the cap
-  (`node scripts/checks/ratchets.mjs --tighten max-file-lines`).
+  code: `apps/api/src/app.ts` and `apps/desktop/src/main/main.ts`. Drop an entry once the
+  file is back under the cap (`node scripts/checks/ratchets.mjs --tighten max-file-lines`).
 - **Module mocks.** Upstream's ratchets forbid new `vi.mock` in adapters and API tests. Fork
   tests take their stand-ins as parameters instead (`createForkAccess`'s `createVerifier`).
   The one exception is `packages/adapters/src/runs/tools/tool-call-event.test.ts`, whose
