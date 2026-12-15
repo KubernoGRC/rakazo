@@ -3,10 +3,9 @@ import type { PrismaClient } from "@rakazo/db";
 import { IsolationError, requireMembershipStatus, SpacePausedError, spacePaused } from "@rakazo/db";
 import { enrichLogContext, warnExpectedFailure } from "@rakazo/logging";
 import type { Hono, MiddlewareHandler } from "hono";
+import { noStore } from "../http/no-store.js";
 import type { SessionBinder } from "../kgrc/access-identity-wiring.js";
 import { unboundSession } from "../kgrc/access-identity-wiring.js";
-
-import { noStore } from "../http/no-store.js";
 
 export function preventSessionResponseCaching(app: Hono) {
   for (const path of ["/api/auth/*", "/rpc/*"]) {
