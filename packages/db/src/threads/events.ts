@@ -10,6 +10,7 @@ import {
   BACKGROUND_HELPER_TRIGGER,
   callIdFromClientNonce,
   isConversationalRun,
+  isRunTerminalEvent,
   messageBypassesTakeoverWait,
   messageSteersRun,
   messagingChannelId,
@@ -185,6 +186,7 @@ export interface ClearThreadResult {
 
 export interface FinalizeRunResult {
   continuationRunId: string | null;
+  messageId?: string;
 }
 
 interface FinalizeRunBase {
@@ -835,7 +837,10 @@ export async function finalizeRun(
     "bot.id": input.botId,
   });
   void captureRunAnalytics(prisma, analytics, input.runId, `run.${input.outcome}`);
-  return { continuationRunId: committed.continuationRunId };
+  return {
+    continuationRunId: committed.continuationRunId,
+    ...(committed.messageId ? { messageId: committed.messageId } : {}),
+  };
 }
 
 /** Stamps one turn-level wall-clock duration on the final tool block. */
@@ -868,6 +873,7 @@ async function finalizeRunOnce(
   seq: number;
   continuationRunId: string | null;
   firstResponse: boolean;
+  messageId?: string;
 } | null> {
   await loadSpaceContentKeys(prisma, input.spaceId);
   const routineItems = await prepareRoutineItemCommit(
@@ -953,6 +959,7 @@ async function finalizeRunOnce(
       input.outcome === "completed" && input.transcript
         ? { steps: steps?.steps ?? [], transcript: input.transcript }
         : steps;
+    let messageId: string | undefined;
     if (replyBlocks.length > 0) {
       const message = await createThreadMessageInTransaction(tx, {
         threadId: input.threadId,
@@ -965,6 +972,7 @@ async function finalizeRunOnce(
           ? { markUnread: input.markUnread }
           : { clientNonce: partialReplyClientNonce(input.runId) }),
       });
+      messageId = message.id;
       const response = await appendEventInTransaction(tx, {
         spaceId: input.spaceId,
         threadId: input.threadId,
@@ -1009,7 +1017,13 @@ async function finalizeRunOnce(
     }
     const continuationRunId = await createPendingSteeringRun(tx, input);
     await tx.bot.update({ where: { id: input.botId }, data: { updatedAt: now } });
-    return { threadId: lastEvent.threadId, seq: lastEvent.seq, continuationRunId, firstResponse };
+    return {
+      threadId: lastEvent.threadId,
+      seq: lastEvent.seq,
+      continuationRunId,
+      firstResponse,
+      messageId,
+    };
   }, FINALIZE_TRANSACTION_OPTIONS);
 }
 
@@ -1032,21 +1046,31 @@ export async function appendEventInTransaction(
     });
   // run.cancelled is appended after the run row already reads cancelled, so it
   // asserts the terminal status where every other event needs a writable run.
-  let firstResponseAt: Date | null | undefined;
-  if (input.type === "run.cancelled") {
-    await assertRunIsCancelled(tx, input.runId);
-  } else {
-    const run = await assertRunCanWriteHistory(tx, input.runId, {
-      allowCancelled: input.allowCancelledRun,
-      lease: input.lease,
-    });
-    if (activity && (run?.status !== "running" || run.leaseOwner !== input.lease?.owner)) {
-      throw new RunHistoryWriteError();
-    }
-    firstResponseAt = run?.firstResponseAt;
+  const run =
+    input.type === "run.cancelled"
+      ? await assertRunIsCancelled(tx, input.runId)
+      : await assertRunCanWriteHistory(tx, input.runId, {
+          allowCancelled: input.allowCancelledRun,
+          lease: input.lease,
+        });
+  if (activity && (run?.status !== "running" || run.leaseOwner !== input.lease?.owner)) {
+    throw new RunHistoryWriteError();
   }
-  // Unpaired UTF-16 surrogates (e.g. a split emoji high half) are invalid JSON for Postgres.
-  const payload = sanitizeJsonValue(input.payload);
+  const firstResponseAt = run?.firstResponseAt;
+  // A queued run can end before clients see it start. Sweeps can also append out of end order.
+  const terminal = isRunTerminalEvent(input);
+  const waiting =
+    input.type === "run.waiting_input" || input.type === "computer.takeover.requested";
+  const payload = sanitizeJsonValue(
+    run && (terminal || waiting) && run.createdAt
+      ? {
+          ...input.payload,
+          trigger: run.trigger,
+          runCreatedAt: run.createdAt.toISOString(),
+          ...(terminal ? { completedAt: run.completedAt?.toISOString() ?? null } : {}),
+        }
+      : input.payload,
+  );
   const event = await tx.event.create({
     data: {
       spaceId: input.spaceId,

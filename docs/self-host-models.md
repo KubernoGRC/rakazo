@@ -508,8 +508,8 @@ posts the finished video to the chat that asked for it, once; the bot then gets 
 turn to follow up. A video that fails, or is still unfinished after an hour, is
 marked failed and the bot gets a turn to say so. The bot can also call the tool
 again with `jobId` to check progress. Use the existing per-bot tool switches and action approval rules to
-control access. Both tools require approval by default. Ticket board runs keep
-these chat-only media tools unavailable so ticket work stays on the board.
+control access. Both tools require approval by default. Task runs keep
+these chat-only media tools unavailable so task work stays in Tasks.
 
 Each run allows at most two submissions (including failures). Submissions are
 never retried automatically: a lost response can mean the provider accepted and
@@ -539,11 +539,24 @@ Off by default. Set `VOICE_SUMMARY_MIN_CHARS` (for example `600`) to have a voic
 `s2.1-pro`), and `FISH_ASR_MODEL` the transcription model (default `transcribe-1-pro`). Set them on
 the API and worker.
 
-### Calls
+### Live voice chat and calls
 
-Bots can call a user in the app, and users can hold to talk, when `PHONE_CALLS_ENABLED=true` is set on
-the API and worker. `PHONE_CALL_COOLDOWN_MINUTES` (default `2`) is the minimum time between a bot's
-calls to the same person, and `PHONE_CALL_RING_SECONDS` (default `45`) how long an unanswered call
-rings.
+In-app live voice chat, bot calls, and hold-to-talk are enabled by default (`PHONE_CALLS_ENABLED=true`).
+Set `PHONE_CALLS_ENABLED=false` on both the API and worker to turn them off. `PHONE_CALL_COOLDOWN_MINUTES`
+(default `2`) is the minimum time between a bot's calls to the same person, and `PHONE_CALL_RING_SECONDS`
+(default `45`) is how long an unanswered call rings.
 
-For native mobile ringing and optional APNs VoIP configuration, see [Mobile incoming calls](./self-host-clients.md#mobile-incoming-calls).
+When a user connects **OpenAI**, **Google Gemini**, or **xAI** in **Settings → Voice** (either with an
+API key or by reusing their existing connection from **Settings → Models**), web and desktop calls
+stream bidirectional audio over `/api/voice/live` using that provider's realtime speech-to-speech API,
+with automatic tool handoff back to the bot when actions or lookups are needed. Other voice providers
+and mobile calls use turn-based speech recognition and text-to-speech.
+
+- To supply a shared server-wide default voice provider for users without their own key, see
+  [Deployment speech](./deployment-voice.md) (`DEPLOYMENT_VOICE`).
+- To point **Settings → Voice → Self-hosted** at a local Kokoro or Whisper server on loopback, LAN, or
+  the Docker network, set `MCP_ALLOW_PRIVATE_ENDPOINT=true` on the API and worker.
+- For outbound PSTN phone calls to businesses via Twilio (`TELEPHONY_PROVIDER=twilio`), see
+  [Phone calls](./self-host-phone-calls.md).
+- For native mobile ringing and optional APNs VoIP configuration, see
+  [Mobile incoming calls](./self-host-clients.md#mobile-incoming-calls).

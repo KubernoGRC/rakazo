@@ -112,6 +112,7 @@ export function NativeInboxList<Item>({
   renderItem,
   isNativeRow,
   header,
+  headerKey,
   empty,
   footer,
   sideInsets,
@@ -120,13 +121,14 @@ export function NativeInboxList<Item>({
   onRefresh,
   signals,
   showJumpPills,
+  topBar = 0,
   bottomBar = 0,
 }: NativeInboxListProps<Item>) {
   const hostRef = useRef(null);
   const openSwipe = useRef<OpenSwipe | null>(null);
   const floatingHeader = useFloatingHeaderInset() > 0;
   const headerInset = useTopBarInset();
-  const { bottom } = useSafeAreaInsets();
+  const { top, bottom } = useSafeAreaInsets();
   const visibility = useVisibleRows(avatarViewport);
   const column = readableGutters(width, sideInsets);
   // The last spacer measures the native row width while it is visible. When it scrolls out of
@@ -165,8 +167,8 @@ export function NativeInboxList<Item>({
     return cached;
   };
   // Content around the rows (the activity strip, errors, the end of the list): hosted as is.
-  const hosted = (key: string, content: ReactNode) => (
-    <NativeListRowContext.Provider key={key} value={rowContext(key)}>
+  const hosted = (key: string, content: ReactNode, reactKey = key) => (
+    <NativeListRowContext.Provider key={reactKey} value={rowContext(key)}>
       <NativeRow>{content}</NativeRow>
     </NativeListRowContext.Provider>
   );
@@ -187,8 +189,11 @@ export function NativeInboxList<Item>({
       </Group>
     ) : null;
   const showEmpty = data.length === 0 && Boolean(empty);
+  // Outside a native header SwiftUI keeps the top safe area inset, so the spacer adds only the rest.
+  const topSpacer = headerInset > 0 ? headerInset : Math.max(0, topBar - top);
+  const jumpTopInset = headerInset > 0 ? headerInset : topBar;
   // The list's rows in order, as its collection view numbers them: spacer, header, empty, items.
-  const firstItemRow = (headerInset > 0 ? 1 : 0) + (header ? 1 : 0) + (showEmpty ? 1 : 0);
+  const firstItemRow = (topSpacer > 0 ? 1 : 0) + (header ? 1 : 0) + (showEmpty ? 1 : 0);
   const list = (
     <NativeInsetList
       hostRef={hostRef}
@@ -202,11 +207,13 @@ export function NativeInboxList<Item>({
         }),
       ]}
     >
-      {spacer("top", headerInset)}
+      {spacer("top", topSpacer)}
       {/* Rows wait for the measured width: one laid out before it keeps its first size. */}
       {rowWidth === undefined ? null : (
         <>
-          {header ? hosted(HEADER_KEY, header) : null}
+          {header
+            ? hosted(HEADER_KEY, header, headerKey ? `${HEADER_KEY}:${headerKey}` : HEADER_KEY)
+            : null}
           {showEmpty ? hosted("empty", empty) : null}
           {data.map((item) => {
             const key = keyExtractor(item);
@@ -256,7 +263,7 @@ export function NativeInboxList<Item>({
             keys={data.map(keyExtractor)}
             signals={signals}
             viewport={avatarViewport}
-            topInset={headerInset}
+            topInset={jumpTopInset}
             bottomInset={bottom + bottomBar}
             onJump={(index) => {
               openSwipe.current?.close();

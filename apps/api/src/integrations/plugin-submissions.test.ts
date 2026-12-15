@@ -15,9 +15,11 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const preview = vi.hoisted(() => vi.fn());
+const remoteDetails = vi.hoisted(() => vi.fn());
 vi.mock("@rakazo/adapters", async (original) => ({
   ...(await original<typeof import("@rakazo/adapters")>()),
   previewPluginInstall: preview,
+  readRemoteMcpDetails: remoteDetails,
 }));
 
 const {
@@ -205,6 +207,7 @@ function routes(
 // A returned function would run as the test's cleanup, so the mock itself must not be returned.
 beforeEach(() => {
   preview.mockReset();
+  remoteDetails.mockReset();
 });
 
 describe("public plugin submissions", () => {
@@ -262,6 +265,34 @@ describe("public plugin submissions", () => {
       error: "Use a GitHub repository or an https MCP server URL",
     });
     expect(preview).not.toHaveBeenCalled();
+  });
+
+  it("refuses an MCP server URL with a credential in its query before reading or storing it", async () => {
+    const { rows, prisma } = fakePrisma();
+    const { submit, email } = routes(prisma);
+    const source = "https://mcp.example.test/mcp?api_key=sk-test-123";
+    const message = "Put api_key in a header instead of the server URL";
+    const previewed = await submit({ source }, PLUGIN_SUBMISSION_PREVIEW_PATH);
+    expect(previewed.status).toBe(400);
+    expect(await previewed.json()).toEqual({ error: message });
+    expect(remoteDetails).not.toHaveBeenCalled();
+
+    const submitted = await submit({ ...valid, source });
+    expect(submitted.status).toBe(400);
+    expect(await submitted.json()).toEqual({
+      error: "Invalid submission",
+      issues: [{ field: "source", message }],
+    });
+    expect(rows).toHaveLength(0);
+    expect(email.sent).toHaveLength(0);
+
+    remoteDetails.mockResolvedValue({ name: "Acme Tickets" });
+    const clean = await submit(
+      { source: "https://mcp.example.test/mcp" },
+      PLUGIN_SUBMISSION_PREVIEW_PATH,
+    );
+    expect(clean.status).toBe(200);
+    expect(remoteDetails).toHaveBeenCalledWith("https://mcp.example.test/mcp", expect.anything());
   });
 
   it("accepts a plugin without reviewer notes, a logo or a testing declaration", async () => {
@@ -427,6 +458,21 @@ describe("reviewing submissions", () => {
     expect(preview).not.toHaveBeenCalled();
   });
 
+  it("rejects silently without emailing the submitter when notify is false", async () => {
+    const { deps, email } = await submitted();
+    const result = await reviewPluginSubmission(deps, {
+      id: "sub-1",
+      decision: "reject",
+      reason: "Duplicate of approved submission",
+      notify: false,
+    });
+    expect(result).toMatchObject({
+      status: "rejected",
+      reason: "Duplicate of approved submission",
+    });
+    expect(email.sent).toHaveLength(0);
+  });
+
   it("approves the previewed commit and lists it in the marketplace", async () => {
     const { deps, prisma } = await submitted();
     preview.mockResolvedValue({
@@ -456,7 +502,7 @@ describe("reviewing submissions", () => {
       source: { gitUrl: "https://github.com/acme/plugins", subdir: "tickets" },
       resolvedSha: SHA,
       mcpServers: [],
-      skills: [{ name: "a" }],
+      skills: [{ name: "a", description: "Search tickets" }],
       skipped: [],
     });
     await reviewPluginSubmission(deps, { id: "sub-1", decision: "approve" });
@@ -486,6 +532,7 @@ describe("reviewing submissions", () => {
         category: null,
         hasConnector: false,
         skillCount: 1,
+        actions: [{ name: "a", description: "Search tickets", readOnly: false }],
       },
     ]);
     expect(JSON.stringify(body)).not.toContain(valid.email);

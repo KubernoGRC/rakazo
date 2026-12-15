@@ -183,6 +183,13 @@ export const IntegrationClaimSchema = z.object({
 });
 export type IntegrationClaim = z.infer<typeof IntegrationClaimSchema>;
 
+export const ApprovedPluginActionSchema = z.object({
+  name: z.string().min(1),
+  description: z.string(),
+  readOnly: z.boolean(),
+});
+export type ApprovedPluginAction = z.infer<typeof ApprovedPluginActionSchema>;
+
 const ApprovedPluginListingSchema = z.object({
   slug: z.string(),
   name: z.string(),
@@ -192,6 +199,7 @@ const ApprovedPluginListingSchema = z.object({
   category: z.string().nullable(),
   hasConnector: z.boolean(),
   skillCount: z.number().int().nonnegative(),
+  actions: z.array(ApprovedPluginActionSchema).default([]),
 });
 export type ApprovedPluginListing = z.infer<typeof ApprovedPluginListingSchema>;
 
@@ -233,6 +241,12 @@ export type PluginSubmission = z.infer<typeof PluginSubmissionSchema>;
 
 export const PluginSubmissionReviewSchema = z.discriminatedUnion("decision", [
   z.object({ id: Id, decision: z.literal("approve") }),
-  z.object({ id: Id, decision: z.literal("reject"), reason: z.string().trim().min(1).max(1000) }),
+  z.object({
+    id: Id,
+    decision: z.literal("reject"),
+    reason: z.string().trim().min(1).max(1000),
+    /** When false, records the rejection without emailing the submitter (e.g. duplicates or spam). */
+    notify: z.boolean().optional(),
+  }),
 ]);
 export type PluginSubmissionReview = z.infer<typeof PluginSubmissionReviewSchema>;
