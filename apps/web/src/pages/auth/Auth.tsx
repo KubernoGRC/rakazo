@@ -23,18 +23,19 @@ import { cancelAddingAccount } from "../../lib/auth/account-switching";
 import { authClient } from "../../lib/auth/auth";
 import type { AuthCapabilities } from "../../lib/auth/auth-capabilities";
 import { fetchAuthCapabilities } from "../../lib/auth/auth-capabilities";
+import { beforeEmailSignIn, runSsoFlow } from "../../lib/auth/browser-sign-in";
 import {
   readFirstAccountSetupToken,
   storeFirstAccountSetupToken,
 } from "../../lib/auth/first-account-token";
 import { newAccountDestination, signInNext } from "../../lib/auth/sign-in-next";
 import { holdSsoAutoStart, ssoAutoStartAllowed } from "../../lib/auth/sso-auto-start";
-import { runSsoFlow } from "../../lib/auth/sso-flow";
+import { cancelSsoFlow } from "../../lib/auth/sso-flow";
 import { clearComposerDrafts } from "../../lib/composer/composer-draft";
 import { desktopBridge, windowChromeKind } from "../../lib/platform/desktop";
 import { clearSpaceSelection } from "../../lib/query/rpc";
 import { authErrorText, credentialIssueText } from "../../lib/query/user-error";
-import { AccessIdentityStatus, useAccessIdentitySignIn } from "./AccessIdentitySignIn";
+import { useAccessIdentitySignIn } from "./AccessIdentitySignIn";
 import { PasswordResetUnavailable } from "./PasswordResetUnavailable";
 
 const fieldClass = "mt-2";
@@ -55,6 +56,8 @@ export function AuthPage({
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
+  // In-app navigation can replace this step without unloading the document.
+  useEffect(() => cancelSsoFlow, [location.key]);
   const chooserPath = at ?? (mode === "up" ? "/sign-up" : "/sign-in");
   const emailStep = location.pathname === `${chooserPath}/email`;
   const next = signInNext(searchParams.get("next"));
@@ -138,8 +141,7 @@ export function AuthPage({
   const presented = Boolean(
     reset?.passwordAuth && providers.length > 0 && mode !== "forgot" && !sent && !codeStep,
   );
-  const accessIdentity = reset?.accessIdentity === true; // Fork: access identity
-  const access = useAccessIdentitySignIn(accessIdentity, navigate, next);
+  const accessStatus = useAccessIdentitySignIn(reset?.accessIdentity, navigate, next); // Fork
   const passwordFieldId = mode === "in" ? "current-password" : "new-password";
   const title =
     sent || codeStep ? (
@@ -177,10 +179,9 @@ export function AuthPage({
   // visit lands there, but never after the provider sent back an error. Desktop keeps the click,
   // as its sign-in opens a window. Fork: under access identity the proxy's sign-in runs instead.
   const onlyProvider =
-    !accessIdentity &&
     (mode === "in" || (mode === "up" && reset?.registrationOpen !== false)) &&
     reset &&
-    !reset.passwordAuth &&
+    !(reset.passwordAuth || accessStatus) &&
     providers.length === 1 &&
     (!reset.sso || reset.sso.availability === "available") &&
     !searchParams.has("error") &&
@@ -237,6 +238,7 @@ export function AuthPage({
     setError(null);
     let setupAccountCreated = false;
     try {
+      await beforeEmailSignIn();
       if (firstAccountSetup) {
         if (!setupToken) return;
         const response = await fetch("/api/auth/first-account", {
@@ -344,6 +346,7 @@ export function AuthPage({
     setPending(true);
     setError(null);
     try {
+      await beforeEmailSignIn();
       const trimmedEmail = email.trim();
       const result = await authClient.signIn.emailOtp({
         email: trimmedEmail,
@@ -378,6 +381,7 @@ export function AuthPage({
     setPending(true);
     setError(null);
     try {
+      await beforeEmailSignIn();
       const result = await authClient.signIn.email(account);
       if (result.error) {
         setError(authErrorText(result.error, t`Could not continue`));
@@ -413,7 +417,13 @@ export function AuthPage({
           }),
         ["/app", "/onboarding", "/integrations/setup", "/sign-in", ...(next ? [next] : [])],
       );
-      if (result.error) setError(authErrorText(result.error, t`Could not continue`));
+      if (result.error?.status === 429) {
+        setError(t`Too many sign-in attempts. Wait a moment before trying again.`);
+      } else if (result.error?.code === "account_not_linked" && useCode) {
+        setError(
+          t`This sign-in method isn’t linked. Continue with email and leave the password blank to get a code.`,
+        );
+      } else if (result.error) setError(authErrorText(result.error, t`Could not continue`));
     } catch {
       setError(t`Could not continue`);
     }
@@ -566,14 +576,13 @@ export function AuthPage({
                 <Trans>Retry</Trans>
               </Button>
             </div>
-          ) : accessIdentity ? (
-            <AccessIdentityStatus outcome={access.outcome} retry={access.retry} />
           ) : null}
+          {accessStatus}
           {!reset?.passwordAuth && mode !== "forgot" ? (
             <SocialSignInButtons
               providers={providers}
               disabled={pending}
-              onPress={(providerId) => void signInWithProvider(providerId)}
+              onPress={signInWithProvider}
             />
           ) : null}
           {error && !reset?.passwordAuth ? (
@@ -589,7 +598,7 @@ export function AuthPage({
               <SocialSignInButtons
                 providers={providers}
                 disabled={pending || passkey.pending}
-                onPress={(providerId) => void signInWithProvider(providerId)}
+                onPress={signInWithProvider}
                 onEmail={() => {
                   setError(null);
                   navigate(`${chooserPath}/email${nextQuery}`, { state: { authChooser: true } });

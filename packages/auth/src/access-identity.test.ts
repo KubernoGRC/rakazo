@@ -3,7 +3,7 @@ import { generateKeyPairSync, sign } from "node:crypto";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bootstrapUserSpace, clearAccountIdentity } from "@rakazo/db";
+import { bootstrapSessionSpace, clearAccountIdentity } from "@rakazo/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AccessIdentityConfig, AccessVerifier } from "./access-identity.js";
 import {
@@ -57,7 +57,7 @@ vi.mock("better-auth/adapters/prisma", async () => {
   };
 });
 vi.mock("@rakazo/db", () => ({
-  bootstrapUserSpace: vi.fn(async () => ({ spaceId: "space-1" })),
+  bootstrapSessionSpace: vi.fn(async () => ({ spaceId: "space-1" })),
   // Upstream clears passkeys, messaging identities and the personal organization before deletion.
   clearAccountIdentity: vi.fn(async () => undefined),
   recordSecurityEvent: vi.fn(async () => undefined),
@@ -374,7 +374,7 @@ function fixture() {
       ),
     },
   };
-  vi.mocked(bootstrapUserSpace).mockImplementation(async (_prisma, user) => {
+  vi.mocked(bootstrapSessionSpace).mockImplementation(async (_prisma, user) => {
     members.add(user.id);
     return { spaceId: "space-1" };
   });
@@ -430,7 +430,7 @@ describe("access identity sign-in", () => {
     });
     expect(f.data.user).toHaveLength(1);
     expect(f.data.user?.[0]).toMatchObject({ email: "person@example.test", emailVerified: true });
-    expect(bootstrapUserSpace).toHaveBeenCalledTimes(1);
+    expect(bootstrapSessionSpace).toHaveBeenCalledTimes(1);
 
     const cookie = sessionCookie(response);
     expect(cookie).toBeTruthy();

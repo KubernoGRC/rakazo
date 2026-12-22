@@ -34,7 +34,8 @@ row could then point at any private address, including the deployment's own serv
 
 - `packages/adapters/src/mcp-private-endpoint-hosts.ts` (new): parses the variable.
 - `packages/adapters/src/remote-mcp.ts`: `privateEndpointHosts` beside `privateEndpointHost`.
-- `packages/adapters/src/mcp-transport.ts`, `packages/adapters/src/mcp-connector.ts`:
+- `packages/adapters/src/mcp/mcp-transport.ts`,
+  `packages/adapters/src/mcp/sessions/mcp-sessions.ts`:
   pass the list to the session's fetch.
 - `apps/api/src/mcp-servers.ts`, `apps/api/src/router.ts`, `apps/api/src/app.ts`: the
   save-time check.

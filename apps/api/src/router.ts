@@ -8,6 +8,7 @@ import type {
   NotificationProvider,
   PaymentWalletProvider,
   ProductAnalytics,
+  RealtimeFanout,
   SandboxProvider,
   SecretStore,
   TransactionalEmailProvider,
@@ -18,6 +19,7 @@ import type {
   ComputerSignInClient,
   ConnectorRegistry,
   createPageRevisions,
+  DeploymentMessagingSettings,
   EncryptedSecretStore,
   Experiments,
   FaviconResolver,
@@ -33,6 +35,7 @@ import type {
   MessagingInstallations,
   PersonalCliHostCheck,
   PersonalCliProber,
+  PersonalLinqInstallations,
   PhoneCallService,
   PiOAuthLogins,
   PlanLimitsReader,
@@ -69,6 +72,7 @@ import { botAvatarRoutes } from "./routes/bot-avatars.js";
 import { botsRoutes } from "./routes/bots.js";
 import { calendarRoutes } from "./routes/calendar.js";
 import { capabilitiesRoutes } from "./routes/capabilities.js";
+import { cloudAccountRoutes } from "./routes/cloud-accounts.js";
 import { collectionsRoutes } from "./routes/collections.js";
 import { computerRoutes } from "./routes/computer.js";
 import { computerProviderRoutes } from "./routes/computer-provider.js";
@@ -120,6 +124,7 @@ export interface RouterDeps {
   browserEgressEnabled?: boolean;
   prisma: PrismaClient;
   events: ThreadEvents;
+  realtime?: RealtimeFanout;
   boardEvents: BoardEvents;
   ticketChanges: TicketChangeNotifier;
   auth: Auth;
@@ -174,6 +179,9 @@ export interface RouterDeps {
   artifacts: ArtifactStore;
   dataDir: string;
   messagingInstallations?: MessagingInstallations;
+  deploymentMessagingSettings?: DeploymentMessagingSettings;
+  personalLinq?: PersonalLinqInstallations;
+  messagingWebhookOrigin?: string;
   /** Sends replies to the chat apps people message from; absent without one. */
   messagingDelivery?: MessagingDelivery;
   messaging?: {
@@ -189,6 +197,8 @@ export interface RouterDeps {
   /** Present only when the deployment bills; self-hosted installs leave it unset. */
   billing?: BillingService;
   email?: TransactionalEmailProvider;
+  /** Sends mail from bots' own addresses; unset when this server has no bot email delivery. */
+  botEmail?: TransactionalEmailProvider;
   onEmailError?: (error: unknown) => void;
   speechSummary?: VoiceDeps["speechSummary"];
   env: {
@@ -203,6 +213,8 @@ export interface RouterDeps {
     /** Labs features this deployment turns on for every account. */
     deploymentLabs?: LabFeature[];
     phoneCallsEnabled?: boolean;
+    /** Desktop apps can get notifications while closed. */
+    desktopPushEnabled?: boolean;
     phoneCallRingSeconds?: number;
     maxUploadSizeBytes?: number;
     maxAttachmentsPerMessage?: number;
@@ -260,6 +272,7 @@ export function createRouter(deps: RouterDeps) {
     ...threadsRoutes(ctx),
     ...computerRoutes(ctx),
     ...computerProviderRoutes(ctx),
+    ...cloudAccountRoutes(ctx),
     ...memoryRoutes(ctx),
     ...routinesRoutes(ctx),
     ...boardsRoutes(ctx),
@@ -290,6 +303,7 @@ export function routerEnv(env: AppEnv): RouterDeps["env"] {
     deploymentLabs: env.deploymentLabs,
     deploymentVoice: env.deploymentVoice,
     phoneCallsEnabled: env.phoneCallsEnabled,
+    desktopPushEnabled: Boolean(env.apnsVoip),
     phoneCallRingSeconds: env.phoneCallRingSeconds,
     navLinks: env.navLinks,
     adminEmails: env.adminEmails,

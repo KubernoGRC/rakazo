@@ -29,11 +29,11 @@ saved in **Settings** replaces the environment's. This replaced the fork's own
 
 ## Where it touches upstream files
 
-- `packages/adapters/src/mcp/mcp-oauth.ts`: `resolveClientInformation` and the provider's
+- `packages/adapters/src/mcp/oauth/mcp-oauth-provider.ts` and `mcp-oauth.ts`: `resolveClientInformation` and the provider's
   `userClient` / `deploymentClient` prefer a default that supersedes the user's client, and
   `begin` discovers at the issuer for every listed server.
-- `packages/adapters/src/mcp/mcp-oauth.test.ts`: upstream's precedence cases, rewritten to
+- `packages/adapters/src/mcp/oauth/mcp-oauth.test.ts`: upstream's precedence cases, rewritten to
   this behaviour.
 
-Everything else is in `packages/adapters/src/mcp/mcp-oauth-default-client-precedence.ts` and its
+Everything else is in `packages/adapters/src/mcp/oauth/mcp-oauth-default-client-precedence.ts` and its
 test.

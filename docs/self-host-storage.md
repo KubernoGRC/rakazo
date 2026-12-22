@@ -183,8 +183,16 @@ objects within the hour, along with any revision an interrupted save left behind
 **The cache.** `DATA_DIR/homes` holds a copy of homes in use. A copy whose revision matches the
 bucket is downloaded again whenever it is missing, so you can remove it. Docker computers work
 directly in their copy until their next save, so only remove the copy of a Docker computer that
-is stopped. Remote computers save straight from their files to the bucket; the worker removes
-their copies after an hour unread. Homes never saved to the bucket keep their only copy.
+is stopped. Remote computers save straight from their files to the bucket. Each API and worker
+cleans its local cache at startup and every ten minutes. The idle cutoff is an hour, or fifteen
+minutes when less than 25% of the disk is free. Homes never saved to the bucket keep their only copy.
+
+If a remote checkpoint wins a race with an import, the server keeps the conflicting import in
+version history before opening the checkpoint or clearing the idle copy. If saving fails, cleanup
+leaves the edit in place for a later attempt. If the rejected import is too large to save,
+the server sets its local copy aside in `DATA_DIR/homes/.recovery-*/<home key>` instead.
+An operator can recover files there until the next cleanup after the same idle cutoff.
+Import staging lives beside the homes so that scratch storage can use a separate volume.
 
 **Saving large homes.** A save streams files through `DATA_DIR/staging` on the data volume,
 so memory use does not grow with file or home size. A computer with more than 5 GiB (the
@@ -200,8 +208,62 @@ Staging left by a killed process is removed at startup and by the worker within 
 `WORKSPACE_SAVE_MAX_GB` sets the size limit in GiB. It defaults to `5` and accepts a positive
 number up to `100`, such as `20` or `0.5`; `0`, negative, non-numeric and larger values stop the
 API and worker at start. 100 GiB is the most a saved home can be restored from. The file limit
-stays one million. Set it in `.env` for both the API and the worker, then restart them. The
-volume's free space still applies, so keep the data volume larger than the limit.
+stays one million. Set it in `.env` for both the API and the worker, then restart them. For staged
+saves, keep the data volume larger than the limit. See incremental remote backups below.
+
+### Compressed home backups
+
+Deploy a release with the compressed home reader to every API, worker and recovery host
+before setting `HOME_STORAGE_COMPRESSION=zstd`. Leave it unset during a rolling upgrade.
+New object storage saves then compress blocks of up to 2 MiB before encryption, keeping
+incompressible blocks raw. Each save reads the uploaded object back and verifies the
+uncompressed archive digest before publishing it. Budget for that extra download.
+The save limit still applies to the original file bytes. Each revision remains a full copy.
+
+Unset the variable to resume writing the original format. Both formats remain readable.
+Keep reader support while any compressed revision is retained, including older versions
+and copies transferred to another deployment.
+
+### Incremental remote backups
+
+Leave `HOME_STORAGE_INCREMENTAL` unset during upgrades. Every API, worker,
+recovery host and transfer destination must support incremental reads before
+you enable writes. Set `HOME_STORAGE_INCREMENTAL=true` alongside
+`HOME_STORAGE_COMPRESSION=zstd` to opt in for remote exports to object storage.
+
+With these settings, Boat exports above 5 GiB or the available staging budget
+stream into encrypted blocks. Cold restores of incremental backups stream back to the guest
+without a full server checkout. Set `WORKSPACE_SAVE_MAX_GB` consistently on all writers
+(up to 100 GiB). This still counts uncompressed files. Allow guest space for
+archive transfer and extraction, and budget for a full verification read on
+each save. Other providers and local home edits still need staging space.
+
+For a single-workspace pilot, use `HOME_STORAGE_INCREMENTAL=sha256:<digest>`
+instead of `true`. Compute the lowercase SHA-256 hex digest of the exact UTF-8
+computer home key without a trailing newline. Use the same setting on each
+writer. Only that home can reuse guest files and write incremental revisions.
+Other values disable incremental writes. Check `home.incremental` on
+`home.storage.uploaded` to confirm the format actually written.
+
+A revision stores an encrypted list of independently encrypted parts. Changed
+saves can reuse matching parts from one earlier save of the same computer that
+UTC day. The writer can switch to a newer group of parts when it holds more
+data. If two substantial groups stay unchanged across edits, the writer can
+combine them in one full upload so future edits can reuse both. A new UTC day
+starts an independent baseline. The sweep keeps baseline parts while any
+retained revision depends on them. Include the entire home prefix in copies.
+
+On supported guests the same worker can also skip downloading up to eight files
+of at least 16 MiB each. Both the guest and the worker must verify the contents
+against a previous save. A cold cache uses a full export. A stale copy triggers
+a fresh export before publication. The full workspace still counts toward save
+limits. Track guest transfer savings with `computer.workspace_archive` and its
+`reusedBytes` field. The complete backup is read back before publication.
+Allow for more object requests. Monitor `home.reused.bytes` for the uncompressed
+bytes reused and `home.object.bytes` for bytes written on uploaded revisions.
+
+Unset the incremental flag to return to single-object writes. Keep compatible
+readers until all incremental revisions and their backups expire.
 
 ### Moving existing homes
 

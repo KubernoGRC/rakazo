@@ -239,6 +239,7 @@ describe("DeploymentMcpConnector", () => {
     const prisma = {
       capabilityInstall: { findFirst: async () => install },
       spacePolicy: { findUnique: async () => null },
+      space: { findUniqueOrThrow: async () => ({ organization: { allowPersonalMcp: true } }) },
     };
     const installed = new InstalledConnectorProvider(
       prisma as unknown as PrismaClient,

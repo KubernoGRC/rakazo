@@ -181,7 +181,9 @@ file is refused.
 - `apps/desktop/src/main/setup/setup-config.ts` and the fork-owned
   `apps/desktop/src/main/setup/access-identity-probe.ts`: setup refuses an access-identity
   server with the same browser-only message. `main.ts` only wraps `probeServer` with
-  `refuseAccessIdentityServers` (`probeScreened`) and uses that at both call sites.
+  `refuseAccessIdentityServers` (`probeScreened`) for setup, and runs the same check alone
+  (`screenAtStartup`) before opening the saved server, so an unreachable server still opens
+  offline as upstream does.
 - `apps/api/src/health.ts`: an optional readiness check; `/ready` is 503 until a usable
   key set has loaded.
 - Tests: an `ACCESS_IDENTITY_ENABLED` block appended to `apps/api/src/env.test.ts`, and

@@ -13,8 +13,9 @@ import { clearSpaceSelection } from "../../lib/query/rpc";
  */
 type AccessOutcome = "refused" | "unavailable" | null;
 
+/** Runs the exchange and returns what the page shows meanwhile, or null when the mode is off. */
 export function useAccessIdentitySignIn(
-  accessIdentity: boolean,
+  accessIdentity: boolean | undefined,
   navigate: NavigateFunction,
   next: string | null,
 ) {
@@ -45,17 +46,12 @@ export function useAccessIdentitySignIn(
     });
   }, [accessIdentity, attempt, navigate, next]);
 
-  return { outcome, retry: () => setAttempt((n) => n + 1) };
+  if (!accessIdentity) return null;
+  return <AccessIdentityStatus outcome={outcome} retry={() => setAttempt((n) => n + 1)} />;
 }
 
 /** What the sign-in page shows while the exchange runs or after it fails. */
-export function AccessIdentityStatus({
-  outcome,
-  retry,
-}: {
-  outcome: AccessOutcome;
-  retry: () => void;
-}) {
+function AccessIdentityStatus({ outcome, retry }: { outcome: AccessOutcome; retry: () => void }) {
   if (outcome === "unavailable")
     return (
       <div role="alert" className="w-full text-center">
