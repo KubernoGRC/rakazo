@@ -18,6 +18,7 @@ import { bestEffort } from "@rakazo/logging";
 import { REFRESH_REQUEST_TIMEOUT_MS } from "../../locks/refresh-lock.js";
 import { MCP_DYNAMIC_REGISTRATION_UNSUPPORTED } from "../mcp-server-health.js";
 import { MAX_AUTHORIZATION_URL_LENGTH, validateUrl } from "../mcp-transport.js";
+import { overridingDefaultClient } from "./mcp-oauth-default-client-precedence.js";
 import type { McpOAuthDefaultClient, McpOAuthDefaultClients } from "./mcp-oauth-default-clients.js";
 import { deploymentClient } from "./mcp-oauth-default-clients.js";
 import {
@@ -65,15 +66,17 @@ function resolveClientInformation(
   defaults: McpOAuthDefaultClients,
   mcpEndpoint: string | null | undefined,
 ): OAuthClientInformationMixed | undefined {
-  if (material.oauthClient)
+  // Fork: a listed server's default supersedes the user's own client.
+  const forced = overridingDefaultClient(material, defaults, mcpEndpoint);
+  if (material.oauthClient && !forced)
     return boundClient(
       material.oauthClient,
       material.oauth?.discoveryState?.authorizationServerUrl,
     );
   // The client that began this authorization finishes it, even if the operator replaced the
   // default while the person was away at their provider.
-  if (material.oauth?.clientInformation) return material.oauth.clientInformation;
-  const fallback = deploymentClient(material, defaults, mcpEndpoint);
+  if (material.oauth?.clientInformation && !forced) return material.oauth.clientInformation;
+  const fallback = forced ?? deploymentClient(material, defaults, mcpEndpoint);
   if (!fallback) return undefined;
   return {
     client_id: fallback.client_id,
@@ -253,9 +256,7 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
     // then read for its scope alone.
     const discovery = this.discoveryState();
     const registering =
-      !this.material.oauthClient &&
-      !this.material.oauth?.clientInformation &&
-      !this.deploymentClient();
+      !this.userClient() && !this.material.oauth?.clientInformation && !this.deploymentClient();
     if (
       registering &&
       mcpOAuthIssuerHint(discovery?.authorizationServerUrl)?.restrictedRegistration
@@ -279,14 +280,23 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
 
   /** The scope configured with the pre-registered or default client, if any. */
   get configuredScope(): string | undefined {
-    return (this.material.oauthClient ?? this.deploymentClient())?.scope;
+    return (this.userClient() ?? this.deploymentClient())?.scope;
+  }
+
+  /** Fork: the user's own client, unless an operator default supersedes it here. */
+  private userClient(): PreRegisteredClient | undefined {
+    const defaults = this.options.defaultClients ?? {};
+    const forced = overridingDefaultClient(this.material, defaults, this.options.mcpEndpoint);
+    return forced ? undefined : this.material.oauthClient;
   }
 
   private deploymentClient(): McpOAuthDefaultClient | undefined {
-    return deploymentClient(
-      this.material,
-      this.options.defaultClients ?? {},
-      this.options.mcpEndpoint,
+    const defaults = this.options.defaultClients ?? {};
+    const endpoint = this.options.mcpEndpoint;
+    // Fork: a default that supersedes the user's own client applies too.
+    return (
+      overridingDefaultClient(this.material, defaults, endpoint) ??
+      deploymentClient(this.material, defaults, endpoint)
     );
   }
 
@@ -299,7 +309,7 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
     return this.options.state ?? this.runtimeState;
   }
   clientInformation(): OAuthClientInformationMixed | undefined {
-    const client = this.material.oauthClient;
+    const client = this.userClient();
     if (!client)
       return resolveClientInformation(
         this.material,
@@ -466,11 +476,11 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
         cause: error,
       });
     }
-    const discovery = this.material.oauthClient ? this.material.oauth?.discoveryState : undefined;
+    const discovery = this.userClient() ? this.material.oauth?.discoveryState : undefined;
     // A client entered without parameters gets its issuer's defaults (e.g. the ones that return
     // a refresh token); configured parameters, a deployment client's included, are used as set.
     const extra =
-      (this.material.oauthClient ?? this.deploymentClient())?.authorization_params ||
+      (this.userClient() ?? this.deploymentClient())?.authorization_params ||
       mcpOAuthIssuerHint(discovery?.authorizationServerUrl)?.defaultAuthorizationParams;
     if (extra) {
       for (const [key, value] of Object.entries(parseMcpOAuthAuthorizationParams(extra)))

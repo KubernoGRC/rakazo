@@ -155,6 +155,7 @@ import {
   pluginSubmissionRoutes,
   withListedServers,
 } from "./integrations/plugin-submissions.js";
+import { createForkAccess } from "./kgrc/access-identity-wiring.js";
 import { mountMeetingCalendarHttp } from "./meetings/calendar/calendar-routes.js";
 import { createMeetingAnswers } from "./meetings/meeting-answers.js";
 import { mountMeetingWebhook } from "./meetings/meeting-routes.js";
@@ -459,6 +460,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   };
   const directory = await scimDirectory(prisma, env);
   const mcpAuth = await prepareMcpAuthorization(env, prisma);
+  const forkAccess = createForkAccess(env, { prisma, pushTokens }); // Fork: access identity
   const auth = createAuth(prisma, {
     enrollMember: organizationEnrollment(env.enrollmentOrganizationId, { prisma, events, billing }),
     mcpOAuthPlugins: mcpAuth?.plugins,
@@ -470,6 +472,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     breachedPasswordCheck: env.breachedPasswordCheck,
     oidc: env.oidc,
     social: env.social,
+    accessIdentity: forkAccess.verifier,
     secret: env.authSecret,
     baseURL: env.authUrl,
     webOrigin: env.webOrigin,
@@ -762,10 +765,11 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       exposeHeaders: [SERVER_BUILD_HEADER, "x-voice-id"],
     }),
   );
-  const sessions = requestSessions({ auth, prisma });
+  const sessions = requestSessions({ auth, prisma, bindSession: forkAccess.bindSession });
   const { readSession, sendRenewedCookies, requestSession, sessionActor } = sessions;
   app.use("*", sendRenewedCookies);
   preventSessionResponseCaching(app);
+  forkAccess.mountGate(app); // Fork: under access identity every later route needs an assertion.
   mountAppAssociation(app, env);
   if (localEmailEmulator && env.nodeEnv === "development") {
     app.get(
@@ -815,12 +819,13 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     afterDeparture: (actor, departure) =>
       afterSpaceDeparture({ ...departureDeps, meetingCalendar }, actor, departure),
   });
-  mountAuthCapabilities(app, { env, auth, email, billing, prisma });
+  mountAuthCapabilities(app, { env, auth, email, billing, prisma, fork: forkAccess.capabilities });
   app.on(["GET", "POST"], "/api/auth/*", async (c) => {
     const path = new URL(c.req.url).pathname.replace("/api/auth", "");
     if (isBlockedAuthPath(path)) {
       return c.json({ error: "Not available in version 1" }, 404);
     }
+    await forkAccess.beforeAuthHandler(c.req.raw, (headers) => auth.api.getSession({ headers }));
     const ip = requestClientIp(c);
     const response = await withAuthLibraryFailures(() =>
       auth.handler(withClientIp(emptyAuthBodyAsJson(c.req.raw), ip)),
@@ -930,6 +935,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         revision: env.gitSha ?? null,
       }),
       databaseProbe(prisma),
+      forkAccess.unready, // Fork: no usable access-identity key set, no traffic.
     ),
   );
   const phoneHandlers = phoneCalls.serve(app, deviceUpgrade, watch.callActor, botUserDevices);

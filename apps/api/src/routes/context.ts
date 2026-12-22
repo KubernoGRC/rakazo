@@ -128,6 +128,8 @@ export function createRouterContext(deps: RouterDeps) {
     browserSessionCookie?: string;
     desktopDevice?: boolean;
     nativeSessionId?: string;
+    /** Fork: the request's headers, for access-identity step-up confirmation. */
+    headers?: Headers;
     signal?: AbortSignal;
     /** Re-runs the request's auth so a long-lived stream notices sign-out and revocation. */
     stillAuthorized?: () => Promise<boolean>;

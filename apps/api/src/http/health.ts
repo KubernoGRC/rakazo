@@ -19,6 +19,8 @@ interface ReadinessDatabaseCheck {
 export function healthRoutes(
   details: () => Record<string, unknown>,
   database?: (() => Promise<unknown>) | ReadinessDatabaseCheck,
+  /** Fork: a reason the instance must not take traffic yet, if any. */
+  unready?: () => Promise<string | undefined>,
 ) {
   const app = new Hono();
   const check = typeof database === "function" ? database : database?.check;
@@ -50,6 +52,8 @@ export function healthRoutes(
     return inFlight;
   };
   app.get("/ready", async (c) => {
+    const reason = await unready?.();
+    if (reason) return c.json({ ok: false, degraded: details().degraded === true, reason }, 503);
     let databaseUp = true;
     if (check && !(verifiedOnce && recentlyHealthy?.())) {
       const outcome = await withinDeadline(probe(check));

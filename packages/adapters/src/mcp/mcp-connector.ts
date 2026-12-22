@@ -46,6 +46,7 @@ import {
   unavailableTool,
 } from "./mcp-connector.tool-definition.js";
 import { DEFAULT_MCP_INSTALL_TIMEOUT_MS, defaultMcpPackagesRoot } from "./mcp-package-installer.js";
+import { mcpPrivateEndpointHostsFromEnv } from "./mcp-private-endpoint-hosts.js";
 import { needsMcpReauthorization, reportExpiredMcpSignIn } from "./mcp-reconnect-card.js";
 import type { McpServerHealthUpdate } from "./mcp-server-health.js";
 import { MCP_TOOL_AUTH_FAILURE } from "./mcp-server-health.js";
@@ -147,14 +148,21 @@ function positiveInteger(value: string | undefined, allowZero = false): number |
   return Number.isInteger(parsed) && (allowZero ? parsed >= 0 : parsed > 0) ? parsed : undefined;
 }
 
-/** Stdio launch settings shared by the API and worker composition roots. */
+/** Stdio launch settings shared by the API and worker composition roots, plus the
+ * private hosts user servers may reach (`MCP_PRIVATE_ENDPOINT_HOSTS`). */
 export function mcpStdioOptionsFromEnv(
   env: NodeJS.ProcessEnv = process.env,
 ): Pick<
   McpConnectorOptions,
-  "packagesDir" | "installTimeoutMs" | "startupTimeoutMs" | "idleMs" | "discoveryTimeoutMs"
+  | "packagesDir"
+  | "installTimeoutMs"
+  | "startupTimeoutMs"
+  | "idleMs"
+  | "discoveryTimeoutMs"
+  | "privateEndpointHosts"
 > {
   return {
+    privateEndpointHosts: mcpPrivateEndpointHostsFromEnv(env),
     packagesDir: defaultMcpPackagesRoot(env),
     installTimeoutMs:
       positiveInteger(env.MCP_STDIO_INSTALL_TIMEOUT_MS) ?? DEFAULT_MCP_INSTALL_TIMEOUT_MS,

@@ -33,6 +33,7 @@ import { handleIpc } from "./ipc/ipc.js";
 import { registerMacApps } from "./mac-apps/mac-apps-ipc.js";
 import { registerPageApps } from "./page-apps/page-apps-ipc.js";
 import { registerTrayAndPointAsk } from "./point-ask/point-ask.js";
+import { refuseAccessIdentityServers } from "./setup/access-identity-probe.js";
 import { probeDocument, probeServer } from "./setup/probe-server.js";
 import {
   DEFAULT_LOCAL_WEB_URL,
@@ -225,6 +226,8 @@ const installApplicationMenu = applicationMenuInstaller({
   revokeLocalComputerAccess,
   updaterEnvironment,
 });
+const probeScreened = refuseAccessIdentityServers(probeServer); // Fork: access-identity-probe.ts
+const screenAtStartup = refuseAccessIdentityServers(async () => ({ ok: true }));
 /**
  * Asked once, and only of someone running This computer on Docker while Docker answers: a
  * declined offer is remembered; an accepted one moves the data when the stack next starts.
@@ -914,7 +917,7 @@ app.whenReady().then(async () => {
   registerSetupIpc({
     userDataDir,
     appOpener,
-    probeServer,
+    probeServer: probeScreened,
     reconcileServerWindows,
     syncHostComputerAccess,
     commitPendingAppSwitch,
@@ -954,9 +957,14 @@ app.whenReady().then(async () => {
       showSetupWindow();
     }
   } else if (target.source !== "env") {
-    // A stack an earlier session left running is taken back when it answers at the saved address.
-    if (target.source === "saved") await desktop.localStack.servesAddress(target.url);
-    await openInitialServer(target.url);
+    // Fork: a server whose only sign-in is an access proxy's browser flow lands in setup.
+    const screened = await screenAtStartup(target.url);
+    if (!screened.ok) showSetupWindow(screened.error ?? null);
+    else {
+      // A stack an earlier session left running is taken back when it answers at the saved address.
+      if (target.source === "saved") await desktop.localStack.servesAddress(target.url);
+      await openInitialServer(target.url);
+    }
   } else {
     await openInitialServer(target.url);
   }

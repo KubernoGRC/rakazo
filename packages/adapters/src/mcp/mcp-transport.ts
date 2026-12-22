@@ -50,6 +50,8 @@ export interface McpUrlPolicy {
   allowLocalHttpCredentials?: boolean;
   /** Permit RFC1918 / Docker-network hosts when the operator enabled the escape. */
   allowPrivateEndpoint?: boolean;
+  /** Exact DNS names reachable on private addresses without `allowPrivateEndpoint`. */
+  privateEndpointHosts?: readonly string[];
   /** Hosts allowed after redirects (redirects are rejected by default). */
   allowedHosts?: readonly string[];
 }
@@ -233,6 +235,7 @@ export function secureFetch(
     network.resolveHostname,
     {
       allowPrivateEndpoint: urlPolicy.allowPrivateEndpoint,
+      privateEndpointHosts: urlPolicy.privateEndpointHosts,
       allowSafeRedirects: {
         validateTarget: (nextUrl) => {
           validateUrl(nextUrl, {

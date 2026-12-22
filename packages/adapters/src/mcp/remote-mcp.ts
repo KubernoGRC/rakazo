@@ -50,6 +50,8 @@ import { mcpRequestDecoration } from "./mcp-request-protocol.js";
 import { limitMcpResponseBody } from "./mcp-response-limit.js";
 import { limitRemoteMcpPayload } from "./mcp-result-limit.js";
 import { withoutDuplicatedStructuredText } from "./mcp-structured-text.js";
+import type { PinnedPrivateHostPolicy } from "./pinned-host.js";
+import { inspectPinnedUrl, pinnedAddressesChecked, remoteUrlPolicy } from "./pinned-host.js";
 import { McpConnectWaiters } from "./sessions/mcp-connect-waiters.js";
 import { remoteMcpSessionKey } from "./sessions/mcp-session-fingerprint.js";
 
@@ -74,7 +76,7 @@ export const MCP_HTTP_TIMEOUTS = {
 export type { ResolveHostname } from "../network/network-address.js";
 export { ConnectorRedirectError, limitRemoteMcpPayload };
 
-export interface RemoteUrlPolicy {
+export interface RemoteUrlPolicy extends PinnedPrivateHostPolicy {
   /** Deployment-owner escape for loopback / LAN / Docker-network endpoints. Default off. */
   allowPrivateEndpoint?: boolean;
 }
@@ -111,6 +113,7 @@ export interface RemoteMcpOptions extends RemoteTransportDependencies, RemoteUrl
   elicitation?: boolean;
   /** Who a call's questions go to; without an `ask` they are declined. */
   asker?: McpCallAsker;
+  meta?: Record<string, unknown>;
 }
 
 /** A reusable Streamable HTTP session failed below the protocol: the guarded
@@ -209,7 +212,7 @@ export async function callRemoteMcpTool(
     options,
     (client, signal, router) => {
       const dispatch = () =>
-        callMcpTool(client, signal, router, options.asker, toolName, args, long, projectResult);
+        callMcpTool(client, signal, router, options, toolName, args, long, projectResult);
       return options.authorizeTool ? options.authorizeTool(toolName).then(dispatch) : dispatch();
     },
     // A long call keeps its own clock, which leaves out the time a person spends answering.
@@ -236,7 +239,7 @@ async function callMcpTool(
   client: Client,
   signal: AbortSignal | undefined,
   router: McpElicitationRouter | undefined,
-  asker: McpCallAsker | undefined,
+  { asker, meta }: Pick<RemoteMcpOptions, "asker" | "meta">,
   toolName: string,
   args: Record<string, unknown>,
   long: boolean,
@@ -249,8 +252,9 @@ async function callMcpTool(
           idleMs: long ? MCP_TOOL_TIMEOUT_MS : MCP_TIMEOUT_MS,
           totalMs: long ? MCP_TOOL_MAX_TOTAL_MS : MCP_TIMEOUT_MS,
           asker,
+          meta,
         })
-      : await client.callTool({ name: toolName, arguments: args }, undefined, {
+      : await client.callTool({ name: toolName, arguments: args, _meta: meta }, undefined, {
           signal,
           timeout: MCP_TIMEOUT_MS,
         });
@@ -312,10 +316,7 @@ async function withRemoteMcpClient<T>(
 }
 
 async function remoteMcpConnection(options: RemoteMcpOptions, reusable = false) {
-  const policy: SafeRemoteFetchPolicy = {
-    allowPrivateEndpoint: options.allowPrivateEndpoint,
-    allowSafeRedirects: true,
-  };
+  const policy: SafeRemoteFetchPolicy = { ...remoteUrlPolicy(options), allowSafeRedirects: true };
   const resolve = options.resolveHostname ?? resolveHostname;
   const endpoint = await assertSafeRemoteUrl(options.endpoint, resolve, policy);
   const safeFetch = createSafeRemoteFetch(
@@ -636,6 +637,8 @@ async function inspectSafeRemoteUrl(
   const hostname = url.hostname.replace(/^\[|\]$/g, "");
   if (isCloudMetadataHost(hostname))
     throw egressRefused(hostname, new ConnectionSetupError("Connector URL targets a private host"));
+  const pinned = await inspectPinnedUrl(url, hostname, policy, resolve);
+  if (pinned) return pinned;
   // Loopback is a private endpoint too: only the private-endpoint escape reaches it.
   const allowPrivate = policy.allowPrivateEndpoint === true;
   const privateHost = isPrivateRemoteMcpHostname(hostname);
@@ -700,7 +703,7 @@ export function createSafeRemoteFetch(
 ): SafeRemoteFetch {
   const dispatcher = createCheckedProxyDispatcher(
     resolve,
-    (addresses, hostname) => assertSafeRemoteAddresses(addresses, hostname, policy),
+    (addresses, hostname) => assertRemoteAddresses(hostname, addresses, policy),
     undefined,
     responseTimeouts,
   );
@@ -888,20 +891,19 @@ export function createSafeLookup(
   policy: RemoteUrlPolicy = {},
 ): LookupFunction {
   return createAddressCheckedLookup(resolve, (addresses, hostname) =>
-    assertSafeRemoteAddresses(addresses, hostname, policy),
+    assertRemoteAddresses(hostname, addresses, policy),
   );
 }
 
-function assertSafeRemoteAddresses(
+/** A remote MCP host's address policy, shared by the direct lookup and the proxy tunnel. */
+export function assertRemoteAddresses(
+  host: string,
   addresses: ResolvedAddress[],
-  hostname: string,
   policy: RemoteUrlPolicy,
 ): void {
-  // Loopback stays allowed under the deployment owner's private-endpoint escape.
-  if (
-    policy.allowPrivateEndpoint === true &&
-    isLocalhostOrLoopbackIp(hostname.replace(/^\[|\]$/g, ""))
-  ) {
+  const hostname = host.replace(/^\[|\]$/g, "");
+  if (pinnedAddressesChecked(hostname, addresses, policy)) return;
+  if (policy.allowPrivateEndpoint === true && isLocalhostOrLoopbackIp(hostname)) {
     assertLoopbackAddresses(addresses);
     return;
   }
