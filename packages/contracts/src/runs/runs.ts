@@ -11,6 +11,10 @@ export const COMPUTER_ALLOWANCE_USED_ERROR = "No computer hours left.";
 export const COMPUTER_PROVIDER_UNAVAILABLE_ERROR =
   "Computers are unavailable right now. Try again later.";
 
+/** The computer provider account a person connected themselves refuses to start computers. */
+export const COMPUTER_OWN_ACCOUNT_ERROR =
+  "Your computer provider account needs an active plan or more credit.";
+
 /** A running computer did not answer a request; its work may or may not have happened. */
 export const COMPUTER_UNRESPONSIVE_ERROR = "The computer stopped responding. Try again.";
 
@@ -33,6 +37,9 @@ export const COMPUTER_DISK_TOO_LARGE_ERROR =
 export function isComputerAllowanceUsed(message: string | null | undefined): boolean {
   return message?.startsWith(COMPUTER_ALLOWANCE_USED_ERROR) ?? false;
 }
+
+/** Exact token a silent run must emit as its entire final assistant reply. */
+export const NO_RESPONSE = "NO_RESPONSE";
 
 export const RUN_TRIGGERS = [
   "user",

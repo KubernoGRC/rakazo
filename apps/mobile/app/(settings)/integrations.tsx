@@ -429,9 +429,9 @@ export default function Integrations() {
     placeholder: t`Search apps`,
     shown: !adding,
     onChange: (value) => {
+      setQuery(value);
       if (value === query) return;
       closeDetail();
-      setQuery(value);
       setVisibleCount(CONNECTION_CATALOG_PAGE_SIZE);
       setPluginCount(PLUGIN_PAGE_SIZE);
     },
@@ -613,7 +613,12 @@ export default function Integrations() {
                           label={t`Connect`}
                           accessibilityLabel={t`Connect ${ph({ name: preset.name })}`}
                           onPress={() =>
-                            startAdding({ id: preset.id, label: preset.name, kind: "mcp", preset })
+                            startAdding({
+                              id: preset.id,
+                              label: preset.name,
+                              kind: preset.kind ?? "mcp",
+                              preset,
+                            })
                           }
                           prominence="secondary"
                         />

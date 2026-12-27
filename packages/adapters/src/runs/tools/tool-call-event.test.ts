@@ -88,7 +88,7 @@ function fakeContext({
     computer: { pageBrowserAllowed: true, acceptsImages: true },
     context: { signal: abortController.signal },
     abortController,
-    state: { tainted: false, handedOff: false, approval: { pausePending: false } },
+    state: { handedOff: false, approval: { pausePending: false } },
   } as unknown as RunContext;
   return { ctx, abortController, findFirst };
 }
@@ -109,8 +109,6 @@ function request(name: string, args: Record<string, unknown>, route = SERVER_ROU
     heldForApproval: false,
     purchase: undefined,
     cardUse: undefined,
-    settingsChange: false,
-    ignoresAllowRules: false,
     loginUse: undefined,
   } satisfies ToolRequest;
 }
@@ -162,22 +160,6 @@ beforeEach(() => {
 });
 
 describe("tool.called through the dispatcher", () => {
-  it("records a refused call from a routine on its owner's computer", async () => {
-    const { ctx } = fakeContext();
-    Object.assign(ctx, { source: { ownerComputerRoutine: true } });
-    Object.assign(ctx.tools, { offered: [] });
-
-    // Not offered to the routine, so refused; the refusal is still recorded.
-    await applyTool(ctx, MCP_TOOL.name, { query: "status" }, "call-1");
-
-    expect(recordedEvents()).toHaveLength(1);
-    expect(recordedEvents()[0]).toMatchObject({
-      type: "tool.called",
-      metadata: { tool: MCP_TOOL.name, outcome: "refused" },
-    });
-    expect(connectorTool).not.toHaveBeenCalled();
-  });
-
   it("records a call that ran, with its host, sizes and hash but none of its content", async () => {
     const { ctx } = fakeContext();
     const args = { query: "acme confidential roadmap" };

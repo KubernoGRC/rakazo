@@ -53,3 +53,6 @@ export function refuseAccessIdentityServers<A extends unknown[]>(
     return probe(rawUrl, signal, ...rest);
   };
 }
+
+/** The same check alone, before opening the saved server: an unreachable one still opens offline. */
+export const screenAtStartup = refuseAccessIdentityServers(async () => ({ ok: true }));

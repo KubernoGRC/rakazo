@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { ComputerRef } from "@rakazo/adapter-kit";
 import {
   COMPUTER_DAMAGED_ERROR,
+  COMPUTER_OWN_ACCOUNT_ERROR,
   COMPUTER_PROVIDER_UNAVAILABLE_ERROR,
   COMPUTER_RATE_LIMIT_ERROR,
   COMPUTER_RECOVERY_REQUIRED_ERROR,
@@ -20,6 +21,8 @@ import {
 } from "../../computers/computer-lifecycle.js";
 import { isSandboxDamagedError } from "../../computers/sandbox/sandbox-errors.js";
 import { sandboxKindCapabilities } from "../../computers/sandbox/sandbox-kind-capabilities.js";
+import { workspaceSaveTimeoutMs } from "../../storage/workspace-save-policy.js";
+import type { RunHold } from "../lifecycle/run-attempt.js";
 import type { RunContext } from "./run-context.js";
 
 /** Bind a resumed save to the original guest without putting its provider reference in the turn. */
@@ -32,6 +35,7 @@ export function workspaceSaveTarget(id: string, ref: ComputerRef) {
 const COMPUTER_RUN_ERRORS = new Set([
   COMPUTER_RATE_LIMIT_ERROR,
   COMPUTER_PROVIDER_UNAVAILABLE_ERROR,
+  COMPUTER_OWN_ACCOUNT_ERROR,
   COMPUTER_UNRESPONSIVE_ERROR,
   COMPUTER_START_FAILED_ERROR,
 ]);
@@ -118,7 +122,9 @@ export async function runningComputerForSave(prisma: Pick<PrismaClient, "compute
     return toComputerRef(current);
 }
 
-export const REPLY_SAVE_TIMEOUT_MS = 40 * 60_000;
+export function replySaveTimeout(home: RunContext["deps"]["home"]) {
+  return workspaceSaveTimeoutMs(home.saveLimits?.maxBytes);
+}
 
 export async function handbackSaveTarget(ctx: RunContext) {
   const ref = ctx.computer.lazy.ready;
@@ -134,6 +140,6 @@ export async function handbackSaveTarget(ctx: RunContext) {
   return undefined;
 }
 
-export function saveSignal(signal: AbortSignal, completed: boolean) {
-  return completed ? deadlineSignal(REPLY_SAVE_TIMEOUT_MS, signal) : signal;
+export function saveSignal(signal: AbortSignal, hold: RunHold) {
+  return hold.lease.completed ? deadlineSignal(replySaveTimeout(hold.deps.home), signal) : signal;
 }

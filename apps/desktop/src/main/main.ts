@@ -33,7 +33,7 @@ import { handleIpc } from "./ipc/ipc.js";
 import { registerMacApps } from "./mac-apps/mac-apps-ipc.js";
 import { registerPageApps } from "./page-apps/page-apps-ipc.js";
 import { registerTrayAndPointAsk } from "./point-ask/point-ask.js";
-import { refuseAccessIdentityServers } from "./setup/access-identity-probe.js";
+import { refuseAccessIdentityServers, screenAtStartup } from "./setup/access-identity-probe.js";
 import { probeDocument, probeServer } from "./setup/probe-server.js";
 import {
   DEFAULT_LOCAL_WEB_URL,
@@ -41,6 +41,7 @@ import {
   managedLocalOpenUrl,
   maySendDesktopStackToken,
   normalizeServerUrl,
+  openCheckout,
   probeFailureMessage,
   readProbeJson,
   serverHeadersFor,
@@ -61,7 +62,7 @@ import {
 } from "./setup/setup-window.js";
 import { createClipboardHandler } from "./system/clipboard.js";
 import "./system/desktop-push-install.js";
-import { liveWindowFrames } from "./point-ask/point-backend.js";
+import { liveWindowFrames, macControlHelper } from "./point-ask/point-backend.js";
 import { liveWindowTarget } from "./point-ask/point-controller.js";
 import {
   configureDesktopMonitoring,
@@ -226,8 +227,6 @@ const installApplicationMenu = applicationMenuInstaller({
   revokeLocalComputerAccess,
   updaterEnvironment,
 });
-const probeScreened = refuseAccessIdentityServers(probeServer); // Fork: access-identity-probe.ts
-const screenAtStartup = refuseAccessIdentityServers(async () => ({ ok: true }));
 /**
  * Asked once, and only of someone running This computer on Docker while Docker answers: a
  * declined offer is remembered; an accepted one moves the data when the stack next starts.
@@ -676,6 +675,7 @@ app.whenReady().then(async () => {
   const createScreen = desktopScreenFactory({
     liveTarget: liveWindowTarget,
     watch: liveWindowFrames,
+    control: macControlHelper,
     platform: process.platform,
     dir: path.join(userDataDir, "screen-driver", "bin"),
     fetch: (url) => net.fetch(url),
@@ -894,6 +894,7 @@ app.whenReady().then(async () => {
     handleIpc("desktop.speech.abort", (event, session) => speech.abort(event, session));
     registerMacApps();
   }
+  handleIpc("desktop.checkout.open", (_event, url) => openCheckout(url, shell.openExternal));
   handleIpc(
     "desktop.clipboard.write",
     createClipboardHandler(permissionTarget, (text) => clipboard.writeText(text)),
@@ -917,7 +918,7 @@ app.whenReady().then(async () => {
   registerSetupIpc({
     userDataDir,
     appOpener,
-    probeServer: probeScreened,
+    probeServer: refuseAccessIdentityServers(probeServer), // Fork: access-identity-probe.ts
     reconcileServerWindows,
     syncHostComputerAccess,
     commitPendingAppSwitch,
@@ -957,8 +958,7 @@ app.whenReady().then(async () => {
       showSetupWindow();
     }
   } else if (target.source !== "env") {
-    // Fork: a server whose only sign-in is an access proxy's browser flow lands in setup.
-    const screened = await screenAtStartup(target.url);
+    const screened = await screenAtStartup(target.url); // Fork: access-identity-probe.ts
     if (!screened.ok) showSetupWindow(screened.error ?? null);
     else {
       // A stack an earlier session left running is taken back when it answers at the saved address.

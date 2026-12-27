@@ -1,6 +1,11 @@
 import { i18n } from "@lingui/core";
-import { msg, plural } from "@lingui/core/macro";
-import type { BillingStatus, UsageBreakdown } from "@rakazo/contracts";
+import { msg, ph, plural, t } from "@lingui/core/macro";
+import type {
+  BillingStatus,
+  SpendingLimit,
+  SpendingPeriod,
+  UsageBreakdown,
+} from "@rakazo/contracts";
 import { planUsageMultiple } from "@rakazo/contracts";
 import { billingDate, formatMinorAmount, futureTimeUntilParts } from "@rakazo/core";
 import { usageModelKey } from "@rakazo/core/usage-model-labels";
@@ -57,6 +62,20 @@ export function planUsageLabel(cents: number, locale: string): string | null {
   });
 }
 
+/** "3× AI usage" for a tier multiple > 1; null for 1×. */
+export function tierAiUsageLabel(multiple: number | undefined, locale: string): string | null {
+  if (!multiple || multiple <= 1) return null;
+  return t`${ph({ multiple: new Intl.NumberFormat(locale).format(multiple) })}× AI usage`;
+}
+
+/** "2,000 credits" formatted with the locale's grouping separator. */
+export function formatCredits(credits: number, locale: string): string {
+  return plural(Math.round(credits), {
+    one: `${new Intl.NumberFormat(locale).format(Math.round(credits))} credit`,
+    other: `${new Intl.NumberFormat(locale).format(Math.round(credits))} credits`,
+  });
+}
+
 function billingPeriod(interval: Price["interval"], count: number): string {
   if (count === 1) {
     if (interval === "day") return i18n._({ id: "/ITcnz", message: "day" });
@@ -106,4 +125,38 @@ export function formatResetWait(iso: string | null, now = Date.now()): string {
     case "minute":
       return plural(wait.value, { one: "# minute", other: "# minutes" });
   }
+}
+
+export function spendingPeriods(): Array<{ value: SpendingPeriod; label: string }> {
+  return [
+    { value: "day", label: t`Daily` },
+    { value: "week", label: t`Weekly` },
+    { value: "month", label: t`Monthly` },
+    { value: "none", label: t`No reset` },
+  ];
+}
+
+/** The limit as one line, such as "$200.00 a month". */
+export function spendingLimitSummary(
+  locale: string,
+  { amount, currency, period }: SpendingLimit,
+): string {
+  const shown = formatMinorAmount(amount, currency, locale);
+  if (period === "day") return t`${ph({ amount: shown })} a day`;
+  if (period === "week") return t`${ph({ amount: shown })} a week`;
+  if (period === "month") return t`${ph({ amount: shown })} a month`;
+  return t`${ph({ amount: shown })} in total`;
+}
+
+/** What counts against the limit now, such as "$23.40 spent this month". */
+export function spendingSpentSummary(
+  locale: string,
+  spent: number,
+  { currency, period }: SpendingLimit,
+): string {
+  const shown = formatMinorAmount(spent, currency, locale);
+  if (period === "day") return t`${ph({ amount: shown })} spent today`;
+  if (period === "week") return t`${ph({ amount: shown })} spent this week`;
+  if (period === "month") return t`${ph({ amount: shown })} spent this month`;
+  return t`${ph({ amount: shown })} spent`;
 }
