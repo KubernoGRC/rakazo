@@ -8,6 +8,7 @@ import {
   connectorToolApprovalIdentity,
   decisiveActionApprovalRules,
   displayName,
+  lastingWriteKind,
   planActionGate,
   repeatsDeniedAction,
   resolveActionApprovalForTools,
@@ -188,8 +189,9 @@ export async function gateToolCall(
   const watch = name === "schedule_create" ? watchFromTool(args.watch) : undefined;
   const urlWatch = watch?.kind === "http" || watch?.kind === "restock";
   // paid_request with only a purchase id sends the request its approval already named.
+  const paidRequestToSite = name === "paid_request" && args.url !== undefined;
   const sendsToSite =
-    urlWatch || (SITE_SENDING_TOOLS.has(name) && (name === "web_fetch" || args.url !== undefined));
+    urlWatch || (SITE_SENDING_TOOLS.has(name) && (name !== "paid_request" || paidRequestToSite));
   const fetchUrl = sendsToSite
     ? normalizedHttpUrl(String(urlWatch ? watch.url : (args.url ?? "")))
     : undefined;
@@ -208,8 +210,7 @@ export async function gateToolCall(
     args = urlWatch ? { ...args, watch: { ...watch, url: fetchUrl } } : { ...args, url: fetchUrl };
     effectRequest = name === "paid_request" ? paidRequestEffect(args) : args;
   }
-  // Unattended shell execution or repeated HTTP requests go through the space's approval mode.
-  const unattendedWatch = watch?.kind === "command" || urlWatch;
+
   const mode = approvalModeFromPreference(await ctx.trust.loadAutoReviewPreference());
   const { purchase, cardUse, loginUse } = request;
   // Saved logins that ask first require the owner on every use, like saved cards.
@@ -217,7 +218,10 @@ export async function gateToolCall(
   const requiresApprovalByDefault =
     request.heldForApproval ||
     paying ||
-    unattendedWatch ||
+    paidRequestToSite ||
+    lastingWriteKind({ toolName: name, args }) === "routine" ||
+    // Even a read can send arbitrary data in a query, an ID or a batch payload.
+    (viaConnector && !toolDiscoveryRead && Object.keys(connectorCall.args).length > 0) ||
     explicitApproval ||
     unidentifiedAction ||
     (!toolDiscoveryRead &&
