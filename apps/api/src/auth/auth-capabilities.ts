@@ -7,6 +7,7 @@ import type { Hono } from "hono";
 import type { BillingService } from "../billing/billing.js";
 import type { AppEnv } from "../env.js";
 import { nativePasskeys } from "../http/app-association.js";
+import type { ForkAccess } from "../kgrc/access-identity-wiring.js";
 import { mountFirstAccount } from "./first-account.js";
 import { cacheFirstAccountAvailability, firstAccountAvailable } from "./first-account-link.js";
 
@@ -19,12 +20,15 @@ export function mountAuthCapabilities(
     email,
     billing,
     prisma,
+    fork = {},
   }: {
     env: AppEnv;
     auth: Auth;
     email: TransactionalEmailProvider | undefined;
     billing: BillingService | undefined;
     prisma: Db;
+    /** Fork: the access-identity capabilities (`createForkAccess().capabilities`). */
+    fork?: ForkAccess["capabilities"];
   },
 ) {
   const setupAvailability = cacheFirstAccountAvailability(() => firstAccountAvailable(prisma));
@@ -36,6 +40,7 @@ export function mountAuthCapabilities(
         : null,
       providers: publicSignInProviders(env.social, env.oidc),
       passwordAuth: env.passwordAuth !== false,
+      ...fork,
       passwordReset: env.passwordAuth !== false && Boolean(email),
       resetUrl:
         env.passwordAuth !== false && email ? new URL("/reset-password", env.webOrigin).href : null,

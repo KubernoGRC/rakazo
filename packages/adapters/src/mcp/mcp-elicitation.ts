@@ -448,6 +448,8 @@ export async function callMcpToolAsking(
     totalMs: number;
     asker?: McpCallAsker;
     authorize?: () => Promise<void>;
+    /** Sent as the request `_meta` of the call. */
+    meta?: Record<string, unknown>;
   },
 ) {
   // The SDK leaves its abort listener attached after a response. Node keeps composite
@@ -473,7 +475,11 @@ export async function callMcpToolAsking(
     clock,
     signal: callSignal,
   });
-  const { meta } = mcpRequestDecoration(router ? mcpClientCapabilities(true) : undefined);
+  const { meta: capabilities } = mcpRequestDecoration(
+    router ? mcpClientCapabilities(true) : undefined,
+  );
+  // Fork: keep the caller's own request meta (deployment connectors send run, bot, user and space ids).
+  const meta = capabilities || options.meta ? { ...capabilities, ...options.meta } : undefined;
   const request = { name, arguments: args, ...(meta ? { _meta: meta } : {}) };
   try {
     return await askingOwner.run(owner, async () => {

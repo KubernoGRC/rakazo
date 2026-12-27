@@ -91,6 +91,7 @@ export function mountRpcRoute(
         browserSessionCookie: c.req.header("authorization") ? undefined : c.req.header("cookie"),
         desktopDevice: desktopDeviceRequest(c.req.raw),
         nativeSessionId: nativeDeviceRequest(c.req.raw) ? session?.sessionId : undefined,
+        headers: c.req.raw.headers,
         signal: c.req.raw.signal,
         // Same user in the same space, so leaving the space also ends a stream.
         // A database failure rejects this check; only a missing membership is unauthorized.

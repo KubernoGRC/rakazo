@@ -229,7 +229,13 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
           files,
         });
   const after = baselineAt(head);
-  const before = baselineAt(BASE_SHA);
+  const frozen = baselineAt(BASE_SHA);
+  // Fork: a base baseline from before upstream counted excess lines holds a 1 per file, which
+  // would refuse every upstream entry in the sync that brings the new format. Its files keep
+  // their exceptions for that one merge; later pull requests compare line counts as upstream does.
+  const before = Object.values(frozen).every((excess) => excess === 1)
+    ? Object.fromEntries(Object.keys(frozen).map((path) => [path, after[path] ?? 1]))
+    : frozen;
   const allowances = fileSizeProblems(before, after, files);
   problems.push(...allowances);
   if (!allowances.length) {

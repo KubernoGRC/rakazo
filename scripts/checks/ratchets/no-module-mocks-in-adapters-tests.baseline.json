@@ -73,6 +73,7 @@
   "packages/adapters/src/runs/tools/run-tools-page-browser.test.ts": 1,
   "packages/adapters/src/runs/tools/run-tools-pages.test.ts": 1,
   "packages/adapters/src/runs/tools/run-tools.test.ts": 2,
+  "packages/adapters/src/runs/tools/tool-call-event.test.ts": 4,
   "packages/adapters/src/runs/turn/run-auto-review.test.ts": 2,
   "packages/adapters/src/runs/turn/run-model-live-catalog.test.ts": 1,
   "packages/adapters/src/runs/turn/run-turn-stop.test.ts": 1,

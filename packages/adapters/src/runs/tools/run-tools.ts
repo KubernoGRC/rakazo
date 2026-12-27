@@ -74,6 +74,8 @@ import {
   userComputerObserve,
   userComputerShell,
 } from "./run-tools-user-computer.js";
+import type { ToolCallAudit } from "./tool-call-event.js";
+import { auditToolCall as recordToolCallEvent } from "./tool-call-event.js";
 
 const TOOL_HANDLERS = new Map<string, ToolHandler>([
   ...Object.entries(computerTools),
@@ -139,7 +141,10 @@ function toolHandler(name: string): ToolHandler {
   );
 }
 
-/** Run one tool call of this run's model: gate it, then hand it to its tool family. */
+/**
+ * Run one tool call of this run's model: gate it, then hand it to its tool family. Every call,
+ * however it ends, records one `tool.called` security event.
+ */
 export async function applyTool(
   ctx: RunContext,
   name: string,
@@ -149,6 +154,10 @@ export async function applyTool(
   observer?: AgentToolExecutionObserver,
 ) {
   ctx.state.toolStarted = true;
+  const isKnown = (tool: string) =>
+    TOOL_HANDLERS.has(tool) ||
+    ctx.tools.connector.has(tool) ||
+    Boolean(ctx.tools.builtins?.some((builtin) => builtin.name === tool));
   // Resolve before approval and effect recording. A remote server is a write even
   // though asking to sign in to a catalog app only posts a card.
   if (
@@ -162,7 +171,9 @@ export async function applyTool(
         ctx.tools.offered.some((tool) => tool.name === required),
       )
     )
-      return { error: "Remote app connections are unavailable." };
+      return recordToolCallEvent(ctx, name, args, isKnown(name), async () => ({
+        error: "Remote app connections are unavailable.",
+      }));
     const endpoint = args.app.trim();
     name = "add_mcp_server";
     args = {
@@ -171,6 +182,7 @@ export async function applyTool(
       transport: args.transport ?? "streamable_http",
     };
   }
+  const knownTool = isKnown(name);
   // A bot naming itself in bot_id means its own settings. Dropping it here sends the call down
   // the own path everywhere: preparation, the stored approval, the handler and its taint check.
   if (
@@ -181,9 +193,11 @@ export async function applyTool(
     const { bot_id: _self, ...own } = args;
     args = own;
   }
-  if (name === "update_bot" && ownFieldsBesideInstructions(args).length)
-    return applyOwnUpdateWithInstructions(ctx, args, executionId, observer);
-  return dispatchTool(ctx, name, args, executionId, observer);
+  return recordToolCallEvent(ctx, name, args, knownTool, (audit) =>
+    name === "update_bot" && ownFieldsBesideInstructions(args).length
+      ? applyOwnUpdateWithInstructions(ctx, args, executionId, observer, audit)
+      : dispatchTool(ctx, name, args, executionId, observer, audit),
+  );
 }
 
 /** The other fields an own update_bot call changes along with its instructions, if it does. */
@@ -212,6 +226,7 @@ async function applyOwnUpdateWithInstructions(
   args: Record<string, unknown>,
   executionId: string,
   observer: AgentToolExecutionObserver | undefined,
+  audit: ToolCallAudit,
 ) {
   const others = ownFieldsBesideInstructions(args);
   const { approvedReplays } = ctx.tools;
@@ -229,6 +244,7 @@ async function applyOwnUpdateWithInstructions(
         Object.fromEntries(others.map((key) => [key, args[key]])),
         executionId,
         observer,
+        audit,
       );
   if (profile && isInternalTermination(profile)) return profile;
   if (profile && isToolError(profile))
@@ -239,6 +255,7 @@ async function applyOwnUpdateWithInstructions(
     { instructions: args.instructions },
     executionId,
     observer,
+    audit,
   );
   if (isInternalTermination(set)) return set;
   // A profile part that only repeated current values was answered as a read; it saved nothing.
@@ -270,6 +287,7 @@ async function dispatchTool(
   args: Record<string, unknown>,
   executionId: string,
   observer: AgentToolExecutionObserver | undefined,
+  audit: ToolCallAudit,
 ) {
   return withQueryTiming(async () => {
     const started = performance.now();
@@ -283,7 +301,7 @@ async function dispatchTool(
       last = now;
     }
     try {
-      return await dispatchTimedTool(ctx, name, args, executionId, observer, advance);
+      return await dispatchTimedTool(ctx, name, args, executionId, observer, advance, audit);
     } finally {
       advance("done");
       const queries = finishQueryTiming();
@@ -307,6 +325,7 @@ async function dispatchTimedTool(
   executionId: string,
   observer: AgentToolExecutionObserver | undefined,
   advance: (phase: string) => void,
+  audit: ToolCallAudit,
 ) {
   ctx.context.signal.throwIfAborted();
   // A call turned away before its tool runs is logged by its refusal code. `target` is the
@@ -399,6 +418,7 @@ async function dispatchTimedTool(
   if (blocked) return refuse(blocked);
   const request = await resolveToolRequest(ctx, name, args, executionId);
   if ("error" in request) return refuse(request);
+  audit.resolved(request);
   // A catalog call resolves to a connector tool after the checks above; one named like a local
   // tool (message_agent, cloud_agent_*, ...) would otherwise run that local handler instead.
   if (request.catalogRemapped && toolHandler(request.name) !== connectorTool) {
@@ -425,7 +445,10 @@ async function dispatchTimedTool(
   const gate = await gateToolCall(ctx, request, observer);
   if ("result" in gate) {
     advance("short_circuit");
-    if (gate.replayed) recordOutsideText(ctx, gate.result);
+    if (gate.replayed) {
+      audit.replayed();
+      recordOutsideText(ctx, gate.result);
+    }
     // A replayed broadcast already answered in the channel, as a fresh one does.
     if (
       gate.replayed &&
@@ -436,6 +459,7 @@ async function dispatchTimedTool(
     // A held call may still run and a replayed one already did, so neither read nothing.
     return logRefusal(gate.result, request.name);
   }
+  audit.passedGate(gate.call);
   const runHandler = async () => {
     advance("handler");
     let result: unknown;

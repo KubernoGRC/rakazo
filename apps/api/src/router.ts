@@ -238,6 +238,8 @@ export interface RouterDeps {
     integrationsCatalogUrl?: string;
     pluginShareCardsUrl?: string;
     mcpAllowPrivateEndpoint?: boolean;
+    /** Exact DNS names user MCP servers may reach on private addresses. */
+    mcpPrivateEndpointHosts?: readonly string[];
     desktopHostChoiceEnabled?: boolean;
     computerSettingsEnabled?: boolean;
     browserSyncEnabled?: boolean;
@@ -332,6 +334,7 @@ export function routerEnv(env: AppEnv): RouterDeps["env"] {
     integrationsCatalogUrl: env.integrationsCatalogUrl,
     pluginShareCardsUrl: env.pluginShareCardsUrl,
     mcpAllowPrivateEndpoint: env.mcpAllowPrivateEndpoint,
+    mcpPrivateEndpointHosts: env.mcpStdio.privateEndpointHosts,
     desktopHostChoiceEnabled: Boolean(env.desktopStackToken),
     computerSettingsEnabled: env.computerSettingsEnabled,
     browserSyncEnabled: env.browserSyncEnabled,

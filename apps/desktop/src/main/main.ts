@@ -33,6 +33,7 @@ import { handleIpc } from "./ipc/ipc.js";
 import { registerMacApps } from "./mac-apps/mac-apps-ipc.js";
 import { registerPageApps } from "./page-apps/page-apps-ipc.js";
 import { registerTrayAndPointAsk } from "./point-ask/point-ask.js";
+import { refuseAccessIdentityServers, screenAtStartup } from "./setup/access-identity-probe.js";
 import { probeDocument, probeServer } from "./setup/probe-server.js";
 import {
   DEFAULT_LOCAL_WEB_URL,
@@ -917,7 +918,7 @@ app.whenReady().then(async () => {
   registerSetupIpc({
     userDataDir,
     appOpener,
-    probeServer,
+    probeServer: refuseAccessIdentityServers(probeServer), // Fork: access-identity-probe.ts
     reconcileServerWindows,
     syncHostComputerAccess,
     commitPendingAppSwitch,
@@ -957,9 +958,13 @@ app.whenReady().then(async () => {
       showSetupWindow();
     }
   } else if (target.source !== "env") {
-    // A stack an earlier session left running is taken back when it answers at the saved address.
-    if (target.source === "saved") await desktop.localStack.servesAddress(target.url);
-    await openInitialServer(target.url);
+    const screened = await screenAtStartup(target.url); // Fork: access-identity-probe.ts
+    if (!screened.ok) showSetupWindow(screened.error ?? null);
+    else {
+      // A stack an earlier session left running is taken back when it answers at the saved address.
+      if (target.source === "saved") await desktop.localStack.servesAddress(target.url);
+      await openInitialServer(target.url);
+    }
   } else {
     await openInitialServer(target.url);
   }

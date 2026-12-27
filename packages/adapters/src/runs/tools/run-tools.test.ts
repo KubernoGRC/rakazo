@@ -77,6 +77,7 @@ function dispatchContext(_unused = false) {
       disabled: new Set<string>(),
       approvedReplays: createApprovedEffectReplayQueue([]),
       connector: new Map(),
+      builtins: [],
     },
     context: { signal: new AbortController().signal },
     secrets: [],

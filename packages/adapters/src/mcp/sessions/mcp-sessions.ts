@@ -103,6 +103,8 @@ export type McpConnectorOptions = {
   events?: Pick<ThreadEvents, "append"> &
     Partial<Pick<ThreadEvents, "notify" | "publishSpaceChange">>;
   allowPrivateEndpoint?: boolean;
+  /** Exact DNS names user servers may reach on private addresses (`MCP_PRIVATE_ENDPOINT_HOSTS`). */
+  privateEndpointHosts?: readonly string[];
   /** Where `npx` packages are installed; see `defaultMcpPackagesRoot`. */
   packagesDir?: string;
   /** Upper bound for installing an `npx` package. */
@@ -861,6 +863,7 @@ export class McpSessions {
               allowHttpLocalhost: localHttp,
               allowLocalHttpCredentials: localHttp,
               allowPrivateEndpoint,
+              privateEndpointHosts: this.options.privateEndpointHosts,
             },
             transport: server.transport === "sse" ? "sse" : "streamable-http",
             allowLegacySse: server.transport === "sse",

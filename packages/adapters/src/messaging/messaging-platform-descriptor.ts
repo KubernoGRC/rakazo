@@ -1,3 +1,4 @@
+import type { TeamsAdapterConfig } from "@chat-adapter/teams";
 import type { HttpInstance } from "@larksuiteoapi/node-sdk";
 import type { ClientOptions as SendblueClientOptions } from "sendblue";
 import type { MessagingPlatform } from "./chat-sdk-surface.js";
@@ -38,6 +39,8 @@ export interface MessagingMountOptions {
   linqTransport?: { baseURL?: string; fetch?: typeof globalThis.fetch };
   /** Test seam: point the Linq WhatsApp Beta client at an emulator or fake fetch. */
   linqWhatsappTransport?: { baseURL?: string; fetch?: typeof globalThis.fetch };
+  /** Fork test seam: replace only Microsoft's token issuance and JWT check, offline. */
+  teamsTransport?: Pick<TeamsAdapterConfig, "token" | "webhookVerifier">;
 }
 
 export interface MessagingMountContext extends MessagingMountOptions {

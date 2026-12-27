@@ -308,9 +308,9 @@ export class McpOAuthBroker {
       (loaded.material.oauthClient?.authorization_server === "https://accounts.google.com/" &&
         !!server.endpoint &&
         GOOGLE_MCP_ENDPOINTS.includes(server.endpoint)) ||
-      (!loaded.material.oauthClient &&
-        !loaded.material.oauth?.clientInformation &&
-        defaultListsServer(defaultClients, server.endpoint));
+      // Fork: a listed server's default supersedes a client entered by hand or registered
+      // earlier, so its discovery always comes from the authorization server itself.
+      defaultListsServer(defaultClients, server.endpoint);
     // The SDK reuses saved discovery instead of discovering again. What an earlier sign-in saved
     // may have come from the MCP server's own metadata, so a default never pairs with it.
     if (atIssuerOnly && loaded.material.oauth) delete loaded.material.oauth.discoveryState;
